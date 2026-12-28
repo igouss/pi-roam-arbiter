@@ -21,8 +21,10 @@ path = "."
 language = "typescript"
 role = "entry"
 files = [
+  "agent-tools.ts",
   "kernel.ts",
   "run.ts",
   "server.ts",
   "store.ts",
+  "worker.ts",
 ]
