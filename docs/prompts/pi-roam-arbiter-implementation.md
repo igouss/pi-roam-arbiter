@@ -9,6 +9,7 @@ You are implementing **`igouss/pi-roam-arbiter`** (`plugin.json` name `igouss.ar
 ## Required Reading First (Never Guess Pi Roam or Arbiter APIs)
 
 Read these files before writing code:
+
 - In `igouss/pi-roam-arbiter`: `AGENTS.md`, `ARCHITECTURE.md`, `spec/README.md`
 - Sibling Pi Roam v1 plugin reference (match exact SDK imports, scripts, Biome/TS config, test harness, and `foundations/arch.toml` structure):
   - `~/igouss/pi-roam-gondolin/package.json`, `plugin.json`, `plugin.ts`, `contract.ts`, `store.ts`, `server.ts`, `worker.ts`, `agent-tools.ts`, `web.tsx`, `foundations/arch.toml`, `biome.json`, `tsconfig.json`, and `test/`
@@ -37,6 +38,7 @@ Read these files before writing code:
 Implement the slices from `spec/README.md` in strict order, verifying every gate at each slice boundary before moving on:
 
 ### Slice `slice:wasm-thing-skeleton`
+
 - Scaffold plugin manifests & tooling matching `igouss/pi-roam-gondolin`: `plugin.json` (`igouss.arbiter`), `package.json` (`typecheck`, `lint`, `check:plugin`, `check`, `test:server`, `test:page`, `test`), `tsconfig.json`, `biome.json`, `foundations/arch.toml`, `plugin.ts`, `messages.ts`.
 - Implement `contract.ts` (`ArbiterRun` Thing, version 1), `store.ts` (keyed persisted Chord documents for `topology`, `kernelState`, `commandLog`, `summary`, `pendingRequests`), `kernel.ts` (in-process `arbiter_wasm.wasm` loader + per-`runId` serialized FIFO queue + monotonic `Tick` + digest/snapshot helpers), and `server.ts` (`serveStore` + `serveArbiterRun`).
 - Add server integration tests using `@earendil-works/pi-roam/v1/testing/register` proving:
@@ -46,29 +48,33 @@ Implement the slices from `spec/README.md` in strict order, verifying every gate
   - Persisted state survives restart cleanly.
 
 ### Slice `slice:agent-tools-and-rbac`
+
 - Implement `worker.ts` and `agent-tools.ts` using `thingHarness(self, ArbiterRun)` and `thingTools(self, ArbiterRun, AGENT_TOOLS)` with typed tools for `decide`, `step`, `setStage`, `claimWork`, `complete`, `boardPost`, `boardClaim`, `handleCompaction`, `applyPatch`, `snapshot`, `digest`, and `exportReplay`.
 - Enforce `inspect` / `operate` / `govern` RBAC ticks on both dedicated methods and raw `step` commands.
 - Implement `req:plugin.checkpoint_and_rotate_hook`: `handleCompaction` persists externalized checkpoint notes and returns a clean-window bootstrap payload (`doctrineRev`, `workNode`, `checkpointNotes`, `boardContext`) for fresh session handoff.
 - Add server tests covering RBAC denial/approval, agent tool invocations, and checkpoint-and-rotate handoff.
 
 ### Slice `slice:native-status-ui`
+
 - Implement `web.tsx`, `run-make.tsx`, and `run-page.tsx` using Pi Roam's native `thingPage` (zero iframes, cohesive TS/TSX matching `igouss/pi-roam-gondolin`).
 - Support canonical JSON IR input + optional `verifyMachine` selector in `run-make.tsx`.
 - Render stage gate badge, active `ResourceLock` leases, channel depths, budget headroom/breakers, ledger counts, recent `Board` entries, `pendingRequests`, and one-click `ReplayBundle` export in `run-page.tsx`.
 - Add page tests (`npm run test:page`) verifying rendering, validation feedback, and replay export.
 
 ### Slice `slice:live-request-dispatch`
+
 - Implement `dispatcher.ts` (`AdapterDispatcher`) bridging emitted kernel `Request`s:
   - `RunVerifyGate` / `RunFast` executing on the configured `verifyMachine` (preferring linked `igouss.gondolin` sandbox via Pi Roam `MachineEnvs`; local execution only when explicitly opted in) and reporting typed `JobOutcome` (`Succeeded` / `Failed { class: Transient | Permanent | Refused }`) back into `complete`.
   - `WakeSubscriber` delivering selective notifications only to `@mentioned`/subscribed targets (`inv:board.dormant_zero_cost`).
   - `RunAgent` staying pull/advisory by default (`pendingRequests`) with opt-in per-run auto-dispatch hook.
 - Add deterministic mock-adapter server tests covering success, transient retry, permanent quarantine, and refused lock violation paths.
 
-*(Leave `slice:devbox-nix-packaging` for the follow-up `igouss/devbox-nix` wiring pass once `slice:wasm-thing-skeleton` through `slice:live-request-dispatch` are green in `igouss/pi-roam-arbiter`.)*
+_(Leave `slice:devbox-nix-packaging` for the follow-up `igouss/devbox-nix` wiring pass once `slice:wasm-thing-skeleton` through `slice:live-request-dispatch` are green in `igouss/pi-roam-arbiter`.)_
 
 ## Verification Gate (Required After Every Slice)
 
 Run and ensure zero errors and zero warnings before moving to the next slice (and update slice status in `spec/README.md` as each slice passes):
+
 ```sh
 npm run check
 npm test

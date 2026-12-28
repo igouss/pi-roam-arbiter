@@ -1,0 +1,28 @@
+# Tier-0 architecture boundaries for igouss/pi-roam-arbiter
+tier = 0
+
+[[unit]]
+name = "pi-roam-arbiter-kit"
+path = "."
+language = "typescript"
+role = "kit"
+files = ["plugin.ts"]
+
+[[unit]]
+name = "pi-roam-arbiter-api"
+path = "."
+language = "typescript"
+role = "api"
+files = ["messages.ts", "contract.ts"]
+
+[[unit]]
+name = "pi-roam-arbiter-shell"
+path = "."
+language = "typescript"
+role = "entry"
+files = [
+  "kernel.ts",
+  "run.ts",
+  "server.ts",
+  "store.ts",
+]

@@ -12,8 +12,8 @@ Thin native **Pi Roam v1 TypeScript host plugin** (`igouss.arbiter`) embedding [
 
 ## Referenced Architecture Decision Records
 
-- [`igouss/arbiter` `adr:first-real-adapter-pi-roam-wasm`](https://github.com/igouss/arbiter/blob/main/docs/adr/first-real-adapter-pi-roam-wasm.md) *(Accepted)* — Native Pi Roam WASM plugin as the first real adapter for `igouss/arbiter`
-- [`igouss/arbiter` `adr:rust-nostd-wasm-core`](https://github.com/igouss/arbiter/blob/main/docs/adr/rust-nostd-wasm-core.md) *(Accepted)* — Pure `#![no_std]` Rust core targeting native & `wasm32-unknown-unknown`
-- [`igouss/arbiter` `adr:canonical-topology-ir`](https://github.com/igouss/arbiter/blob/main/docs/adr/canonical-topology-ir.md) *(Accepted)* — Canonical JSON IR at the kernel boundary
-- `adr:builtin-pi-roam-shell`, `adr:pi-roam-things-and-vault-storage`, `adr:separate-repos-per-component` *(Accepted, `igouss/pi-roam-workspace`)*
-- `adr:polyglot-services-and-thin-ts-adapters` *(Proposed, `igouss/pi-roam-workspace`)*
+- [`igouss/arbiter` `adr:first-real-adapter-pi-roam-wasm`](https://github.com/igouss/arbiter/blob/main/docs/adr/first-real-adapter-pi-roam-wasm.md) _(Accepted)_ — Native Pi Roam WASM plugin as the first real adapter for `igouss/arbiter`
+- [`igouss/arbiter` `adr:rust-nostd-wasm-core`](https://github.com/igouss/arbiter/blob/main/docs/adr/rust-nostd-wasm-core.md) _(Accepted)_ — Pure `#![no_std]` Rust core targeting native & `wasm32-unknown-unknown`
+- [`igouss/arbiter` `adr:canonical-topology-ir`](https://github.com/igouss/arbiter/blob/main/docs/adr/canonical-topology-ir.md) _(Accepted)_ — Canonical JSON IR at the kernel boundary
+- `adr:builtin-pi-roam-shell`, `adr:pi-roam-things-and-vault-storage`, `adr:separate-repos-per-component` _(Accepted, `igouss/pi-roam-workspace`)_
+- `adr:polyglot-services-and-thin-ts-adapters` _(Proposed, `igouss/pi-roam-workspace`)_

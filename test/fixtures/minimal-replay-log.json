@@ -1,0 +1,1289 @@
+{
+  "topology_name": "minimal-dual-process",
+  "seed": 42,
+  "fault_bps": 1500,
+  "entries": [
+    {
+      "env": {
+        "now": 1
+      },
+      "command": {
+        "cmd": "claim_work",
+        "node_id": "wn:topology-and-channels",
+        "agent_id": "twin-agent",
+        "extra_scopes": [],
+        "ttl_ticks": 10,
+        "reason": "dryrun critical-path triage"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 1
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-000",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:000",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 1
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 2
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-001",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:001",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 2
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 3
+      },
+      "command": {
+        "cmd": "complete_work_node",
+        "node_id": "wn:topology-and-channels",
+        "agent_id": "twin-agent"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 3
+      },
+      "command": {
+        "cmd": "claim_work",
+        "node_id": "wn:actor-verify-budget",
+        "agent_id": "twin-agent",
+        "extra_scopes": [],
+        "ttl_ticks": 10,
+        "reason": "dryrun critical-path triage"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 3
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-002",
+          "kind": "WorkItem",
+          "pattern": "pat:fast",
+          "payload_ref": "cas:dryrun:002",
+          "confidence_bps": 9200,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 3
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 4
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-003",
+          "kind": "WorkItem",
+          "pattern": "pat:critical",
+          "payload_ref": "cas:dryrun:003",
+          "confidence_bps": 3500,
+          "stakes": "high",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 4
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 5
+      },
+      "command": {
+        "cmd": "complete_work_node",
+        "node_id": "wn:actor-verify-budget",
+        "agent_id": "twin-agent"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 5
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-004",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:004",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 5
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000001",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:000:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 5
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000002",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:001:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 5
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 6
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-005",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:005",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 6
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000003",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:000:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 6
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000004",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:002:fast",
+          "actual_cost": 6,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 6
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 7
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-006",
+          "kind": "WorkItem",
+          "pattern": "pat:fast",
+          "payload_ref": "cas:dryrun:006",
+          "confidence_bps": 9200,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 7
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000005",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:002:fast:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 7
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000006",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:001:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 7
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 8
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-007",
+          "kind": "WorkItem",
+          "pattern": "pat:critical",
+          "payload_ref": "cas:dryrun:007",
+          "confidence_bps": 3500,
+          "stakes": "high",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 8
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 9
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-008",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:008",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 9
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000007",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:003:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 9
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000008",
+        "outcome": {
+          "status": "failed",
+          "class": "permanent",
+          "reason": "twin agent fault on agent"
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 9
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 10
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-009",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:009",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 10
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000009",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:005:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 10
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000010",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:003:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 10
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 11
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-010",
+          "kind": "WorkItem",
+          "pattern": "pat:fast",
+          "payload_ref": "cas:dryrun:010",
+          "confidence_bps": 9200,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 11
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000011",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:006:fast",
+          "actual_cost": 6,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 11
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000012",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:005:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 11
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000013",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:007:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 11
+      },
+      "command": {
+        "cmd": "record_adversarial_review",
+        "item_id": "wi-003",
+        "reviewer_id": "twin-reviewer",
+        "reviewer_lineage": "lab-z-review",
+        "verdict": "approved"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 11
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 12
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-011",
+          "kind": "WorkItem",
+          "pattern": "pat:critical",
+          "payload_ref": "cas:dryrun:011",
+          "confidence_bps": 3500,
+          "stakes": "high",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 12
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000014",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:006:fast:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 12
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000015",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:007:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 12
+      },
+      "command": {
+        "cmd": "record_habit_evaluation",
+        "pattern": "pat:recurring",
+        "candidate_digest": "sha256:habit:pat:recurring",
+        "verdict": "passed",
+        "confidence_bps": 9400
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 12
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 13
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-012",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:012",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 13
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000016",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:008:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 13
+      },
+      "command": {
+        "cmd": "apply_patch",
+        "op": {
+          "patch": "promote_habit",
+          "pattern": "pat:recurring"
+        },
+        "approval": {
+          "kind": "cross_lab_agent",
+          "reviewer_id": "twin-reviewer",
+          "reviewer_lineage": "lab-z-review"
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 13
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000017",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:009:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 13
+      },
+      "command": {
+        "cmd": "record_adversarial_review",
+        "item_id": "wi-007",
+        "reviewer_id": "twin-reviewer",
+        "reviewer_lineage": "lab-z-review",
+        "verdict": "approved"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 13
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 14
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-013",
+          "kind": "WorkItem",
+          "pattern": "pat:recurring",
+          "payload_ref": "cas:dryrun:013",
+          "confidence_bps": 4000,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 14
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000018",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:008:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 14
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 15
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-014",
+          "kind": "WorkItem",
+          "pattern": "pat:fast",
+          "payload_ref": "cas:dryrun:014",
+          "confidence_bps": 9200,
+          "stakes": "low",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 15
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000019",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:010:fast",
+          "actual_cost": 6,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 15
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000020",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:009:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 15
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 16
+      },
+      "command": {
+        "cmd": "ingest",
+        "entry_id": "ingress",
+        "item": {
+          "id": "wi-015",
+          "kind": "WorkItem",
+          "pattern": "pat:critical",
+          "payload_ref": "cas:dryrun:015",
+          "confidence_bps": 3500,
+          "stakes": "high",
+          "attempt": 0,
+          "provenance": "fact",
+          "origin": "fast_only",
+          "author_lineage": null,
+          "reviewed_by_lineage": null,
+          "verified_policy_version": null,
+          "coalesced_ids": [],
+          "trace": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 16
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000021",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:011:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 16
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000022",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:010:fast:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 16
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 17
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000023",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:012:fast",
+          "actual_cost": 6,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 17
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000024",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:011:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 17
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 18
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000025",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:013:fast",
+          "actual_cost": 6,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 18
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000026",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:012:fast:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 18
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000027",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:014:fast",
+          "actual_cost": 6,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 18
+      },
+      "command": {
+        "cmd": "record_adversarial_review",
+        "item_id": "wi-011",
+        "reviewer_id": "twin-reviewer",
+        "reviewer_lineage": "lab-z-review",
+        "verdict": "approved"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 18
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 19
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000028",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:013:fast:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 19
+      },
+      "command": {
+        "cmd": "record_habit_evaluation",
+        "pattern": "pat:critical",
+        "candidate_digest": "sha256:habit:pat:critical",
+        "verdict": "passed",
+        "confidence_bps": 9400
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 19
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 20
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000029",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:015:agent",
+          "actual_cost": 28,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 20
+      },
+      "command": {
+        "cmd": "apply_patch",
+        "op": {
+          "patch": "promote_habit",
+          "pattern": "pat:critical"
+        },
+        "approval": {
+          "kind": "cross_lab_agent",
+          "reviewer_id": "twin-reviewer",
+          "reviewer_lineage": "lab-z-review"
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 20
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000030",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:014:fast:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 20
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 21
+      },
+      "command": {
+        "cmd": "complete",
+        "job_id": "job-000031",
+        "outcome": {
+          "status": "succeeded",
+          "output_ref": "cas:dryrun:015:agent:verified",
+          "actual_cost": 0,
+          "modified_scopes": []
+        }
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 21
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 22
+      },
+      "command": {
+        "cmd": "record_adversarial_review",
+        "item_id": "wi-015",
+        "reviewer_id": "twin-reviewer",
+        "reviewer_lineage": "lab-z-review",
+        "verdict": "approved"
+      },
+      "expectation": "applied"
+    },
+    {
+      "env": {
+        "now": 22
+      },
+      "command": {
+        "cmd": "step"
+      },
+      "expectation": "applied"
+    }
+  ],
+  "final_state_digest": "f1d89a4f030c1c7ab5de6dc6d622d07d",
+  "final_ledger": {
+    "total_ingested": 16,
+    "in_channels": 0,
+    "in_operators": 0,
+    "delivered": 15,
+    "rejected_at_ingress": 0,
+    "quarantined": 1
+  }
+}

@@ -1,4 +1,4 @@
-# Arbiter for Pi Roam (`igouss.arbiter`)
+# Arbiter for Pi Roam
 
 > **Status:** Specification & agent handoff docs finalized (`slice:wasm-thing-skeleton` ready to implement). Settles `q:first-real-adapter` per [`igouss/arbiter` `adr:first-real-adapter-pi-roam-wasm`](https://github.com/igouss/arbiter/blob/main/docs/adr/first-real-adapter-pi-roam-wasm.md).
 

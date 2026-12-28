@@ -1,0 +1,8 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "igouss.arbiter",
+  "version": "1.0.0",
+  "title": "Arbiter for Pi Roam",
+  "icon": "steps",
+  "description": "Governed Dual-Process capability composition topologies backed in-process by the deterministic Arbiter WASM kernel."
+}
