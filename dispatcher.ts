@@ -121,7 +121,7 @@ interface DispatchItemContext {
   readonly workspace: WorkspaceId;
   readonly config: RunConfig;
   readonly summary: RunSummary;
-  readonly peerBindings: PeerBindingsMap;
+  peerBindings: PeerBindingsMap;
   readonly self: Pick<Self<PiRoamPrincipal>, "get" | "registry">;
   readonly ctx: Ctx<PiRoamPrincipal>;
   readonly executeKernelStep: (
@@ -226,17 +226,6 @@ function resolveModelChoice(
     };
   }
   return configured;
-}
-
-function boardIdsFromSummary(summary: RunSummary): string[] {
-  const ids = new Set<string>();
-  for (const sub of summary.boardSubscriptions) {
-    ids.add(sub.boardId);
-  }
-  for (const entry of summary.recentBoardEntries) {
-    ids.add(entry.boardId);
-  }
-  return [...ids].sort();
 }
 
 function formatSpawnPrompt(args: {
@@ -663,7 +652,7 @@ export class AdapterDispatcher implements RunRequestDispatcher {
       capabilityProfile,
       reasoningEffort,
     );
-    const boardIds = boardIdsFromSummary(dctx.summary);
+    const boardIds = dctx.summary.boardIds;
     try {
       const spawned = await this.#ports.spawnAgent({
         run: dctx.run,
@@ -683,7 +672,7 @@ export class AdapterDispatcher implements RunRequestDispatcher {
         ctx: dctx.ctx,
       });
       if (operatorId.length > 0) {
-        await dctx.bindPeer(operatorId, spawned.session);
+        dctx.peerBindings = await dctx.bindPeer(operatorId, spawned.session);
         const primaryBoard = boardIds[0];
         if (primaryBoard !== undefined && coordinationStyle === "message_board_peer") {
           await dctx.executeKernelStep({

@@ -80,6 +80,7 @@ const EMPTY_SUMMARY: RunSummary = {
   locks: [],
   channels: [],
   budgets: [],
+  boardIds: [],
   recentBoardEntries: [],
   boardSubscriptions: [],
   claimedWorkNodes: [],

@@ -30,7 +30,6 @@ export interface WasmBundleOptions {
   readonly wasmBytes?: BufferSource | WebAssembly.Module;
   readonly wasmPath?: string;
   readonly wasmDir?: string;
-  readonly bindingsPath?: string;
 }
 
 interface RawValidationEnvelope {
@@ -97,6 +96,7 @@ interface RawStateProjection {
     readonly breaker: "closed" | "open";
     readonly cooldown_until: number | null;
   }[];
+  readonly board_ids: readonly string[];
   readonly recent_board_entries: readonly {
     readonly board_id: string;
     readonly entry_id: string;
@@ -555,6 +555,7 @@ function projectSummary(snapshot: RawSnapshotEnvelope): {
       locks: mapLocks(projection.locks),
       channels: mapChannels(projection.channels),
       budgets: mapBudgets(projection.budgets),
+      boardIds: [...projection.board_ids],
       recentBoardEntries: mapBoardEntries(projection.recent_board_entries),
       boardSubscriptions: mapBoardSubscriptions(projection.board_subscriptions),
       claimedWorkNodes: mapClaimedWorkNodes(projection.claimed_work_nodes),

@@ -427,8 +427,7 @@ export function serveArbiterRun(
           { nodeId, agentId, lockScopes, ttlTicks, reason, env: explicitEnv },
           ctx,
         ) => {
-          await autoBindCallerIfAgent(agentId, ctx);
-          return runStep(
+          const result = await runStep(
             {
               cmd: "claim_work",
               node_id: nodeId,
@@ -440,11 +439,14 @@ export function serveArbiterRun(
             explicitEnv,
             ctx,
           );
+          if (result.status === "ok") {
+            await autoBindCallerIfAgent(agentId, ctx);
+          }
+          return result;
         },
 
         completeWorkNode: async ({ nodeId, agentId, env: explicitEnv }, ctx) => {
-          await autoBindCallerIfAgent(agentId, ctx);
-          return runStep(
+          const result = await runStep(
             {
               cmd: "complete_work_node",
               node_id: nodeId,
@@ -453,6 +455,10 @@ export function serveArbiterRun(
             explicitEnv,
             ctx,
           );
+          if (result.status === "ok") {
+            await autoBindCallerIfAgent(agentId, ctx);
+          }
+          return result;
         },
 
         complete: ({ jobId, outcome, env: explicitEnv }, ctx) =>
@@ -488,8 +494,7 @@ export function serveArbiterRun(
           },
           ctx,
         ) => {
-          await autoBindCallerIfAgent(author, ctx);
-          return runStep(
+          const result = await runStep(
             {
               cmd: "board_post",
               board_id: boardId,
@@ -506,11 +511,14 @@ export function serveArbiterRun(
             explicitEnv,
             ctx,
           );
+          if (result.status === "ok") {
+            await autoBindCallerIfAgent(author, ctx);
+          }
+          return result;
         },
 
         boardSubscribe: async ({ boardId, subscriber, topics, env: explicitEnv }, ctx) => {
-          await autoBindCallerIfAgent(subscriber, ctx);
-          return runStep(
+          const result = await runStep(
             {
               cmd: "board_subscribe",
               board_id: boardId,
@@ -520,6 +528,10 @@ export function serveArbiterRun(
             explicitEnv,
             ctx,
           );
+          if (result.status === "ok") {
+            await autoBindCallerIfAgent(subscriber, ctx);
+          }
+          return result;
         },
 
         boardUnsubscribe: ({ boardId, subscriber, topics, env: explicitEnv }, ctx) =>
@@ -534,20 +546,19 @@ export function serveArbiterRun(
             ctx,
           ),
 
-        boardOpenTask: ({ boardId, taskId, title, env: explicitEnv }, ctx) =>
+        boardOpenTask: ({ boardId, taskId, env: explicitEnv }, ctx) =>
           runStep(
             {
               cmd: "board_open_task",
               board_id: boardId,
               task_id: taskId,
-              title,
             },
             explicitEnv,
             ctx,
           ),
 
-        boardClaim: ({ boardId, taskId, claimant, env: explicitEnv }, ctx) =>
-          runStep(
+        boardClaim: async ({ boardId, taskId, claimant, env: explicitEnv }, ctx) => {
+          const result = await runStep(
             {
               cmd: "board_claim",
               board_id: boardId,
@@ -556,7 +567,12 @@ export function serveArbiterRun(
             },
             explicitEnv,
             ctx,
-          ),
+          );
+          if (result.status === "ok") {
+            await autoBindCallerIfAgent(claimant, ctx);
+          }
+          return result;
+        },
 
         bindPeerSession: ({ peerId, session }, ctx) =>
           bindPeerSessionInternal(peerId, session, ctx),
@@ -573,7 +589,7 @@ export function serveArbiterRun(
           ),
 
         recordAdversarialReview: (
-          { itemId, reviewerId, reviewerLineage, verdict, notes, env: explicitEnv },
+          { itemId, reviewerId, reviewerLineage, verdict, env: explicitEnv },
           ctx,
         ) =>
           runStep(
@@ -581,9 +597,8 @@ export function serveArbiterRun(
               cmd: "record_adversarial_review",
               item_id: itemId,
               reviewer_id: reviewerId,
-              reviewer_lineage: reviewerLineage,
+              reviewer_lineage: reviewerLineage ?? null,
               verdict,
-              notes: notes ?? "",
             },
             explicitEnv,
             ctx,

@@ -194,9 +194,9 @@ describe("slice:agent-tools-and-rbac", () => {
                   command: {
                     cmd: "record_habit_evaluation",
                     pattern: "pat:test",
-                    passed: true,
+                    candidate_digest: "sha256:spoofed",
+                    verdict: "passed",
                     confidence_bps: 9500,
-                    eval_ref: "eval:spoofed",
                   },
                 },
                 agentCtx,
@@ -370,6 +370,30 @@ describe("slice:agent-tools-and-rbac", () => {
       assert.equal(conflict.status, "rejected");
       assert.equal(conflict.rejection.code, "already_claimed");
 
+      const afterConflict = await callTool<{ peerBindings: Record<string, string> }>("snapshot", {
+        run: made.run,
+      });
+      assert.equal(
+        afterConflict.peerBindings["agent-beta"],
+        undefined,
+        "rejected claimWork must not bind peerBindings",
+      );
+
+      const opened = await callTool<{ status: string }>("board-open-task", {
+        run: made.run,
+        boardId: "main-board",
+        taskId: "task:handoff-1",
+      });
+      assert.equal(opened.status, "ok");
+
+      const claimedTask = await callTool<{ status: string }>("board-claim", {
+        run: made.run,
+        boardId: "main-board",
+        taskId: "task:handoff-1",
+        claimant: "agent-alpha",
+      });
+      assert.equal(claimedTask.status, "ok");
+
       const subscribed = await callTool<{
         status: string;
         summary: { boardSubscriptions: { subscriberId: string; topics: string[] }[] };
@@ -437,6 +461,13 @@ describe("slice:agent-tools-and-rbac", () => {
         "Tests green; resume budget module next.",
       ]);
       assert.ok(rotated.bootstrap.boardContext.some((e) => e.entryId === "entry-1"));
+
+      const completedNode = await callTool<{ status: string }>("complete-work-node", {
+        run: made.run,
+        nodeId: "wn:topology-and-channels",
+        agentId: "agent-beta",
+      });
+      assert.equal(completedNode.status, "ok");
 
       const unsubscribed = await callTool<{ status: string }>("board-unsubscribe", {
         run: made.run,

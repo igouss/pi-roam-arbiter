@@ -164,6 +164,7 @@ export const RunSummary = obj({
   locks: arr(LockLeaseView),
   channels: arr(ChannelDepthView),
   budgets: arr(BudgetPoolView),
+  boardIds: arr(str()),
   recentBoardEntries: arr(BoardEntryView),
   boardSubscriptions: arr(BoardSubscriptionView),
   claimedWorkNodes: arr(ClaimedWorkNodeView),
@@ -495,7 +496,6 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
       obj({
         boardId: str({ min: 1 }),
         taskId: str({ min: 1 }),
-        title: str({ min: 1 }),
         env: opt(KernelEnv),
       }),
       StepMethodResult,
@@ -528,9 +528,8 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
       obj({
         itemId: str({ min: 1 }),
         reviewerId: str({ min: 1 }),
-        reviewerLineage: str({ min: 1 }),
+        reviewerLineage: opt(union([str({ min: 1 }), nul()])),
         verdict: oneOf("approved", "rejected"),
-        notes: opt(str()),
         env: opt(KernelEnv),
       }),
       StepMethodResult,
