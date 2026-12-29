@@ -64,11 +64,11 @@ export const ARBITER_NAMESPACE: SwitchedNamespace = {
   description:
     "Governed Dual-Process Arbiter topology runs and message-board swarm coordination backed in-process by arbiter_wasm.wasm.",
   instructions:
-    "Use `snapshot`, `digest`, `decide`, and `export-replay` to inspect state without mutation. " +
-    "Use `claim-work`, `complete-work-node`, `complete`, `board-post`, `board-subscribe`, `board-unsubscribe`, " +
-    "`board-open-task`, `board-claim`, `bind-peer-session`, `confirm-doctrine-reload`, `record-adversarial-review`, " +
-    "`handle-compaction`, and operational `step` commands with the `operate` tick. " +
-    "Governance transitions (`set-stage`, `polish-work-graph`, `apply-patch`, or passing governed commands via `step`) require the `govern` tick (agents need Admin).",
+    "Use `snapshot`, `digest`, `decide`, and `export_replay` to inspect state without mutation. " +
+    "Use `claim_work`, `complete_work_node`, `complete`, `board_post`, `board_subscribe`, `board_unsubscribe`, " +
+    "`board_open_task`, `board_claim`, `bind_peer_session`, `confirm_doctrine_reload`, `record_adversarial_review`, " +
+    "`handle_compaction`, and operational `step` commands with the `operate` tick. " +
+    "Governance transitions (`set_stage`, `polish_work_graph`, `apply_patch`, or passing governed commands via `step`) require the `govern` tick (agents need Admin).",
 };
 
 /** Builds the complete switched tool list for `igouss__arbiter__run` in `session`. */

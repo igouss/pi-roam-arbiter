@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, withTicks } from "@earendil-works/pi-roam/v1";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { Settings } from "@earendil-works/pi-roam/v1/web";
 import { ArbiterRun, ArbiterRunView } from "../contract.ts";
 import { RunMake } from "../run-make.tsx";
 
@@ -189,5 +190,37 @@ it("renders native ArbiterRun status view with zero iframes and exports replay b
   const exportedText = exportEl.textContent ?? "";
   assert.ok(exportedText.includes(expectedDigest), "expected exported bundle to carry stateDigest");
   assert.ok(exportedText.includes("commandLog"), "expected exported bundle to carry commandLog");
+  assert.equal(page.errors.length, 0, `unexpected errors: ${JSON.stringify(page.errors)}`);
+});
+
+it("renders native ArbiterRun Settings face and persists dispatch policy updates", async () => {
+  const page = await componentPage({ as: "owner" });
+  const runId = await page.make(ArbiterRun, {
+    name: "UI Settings Run",
+    input: { topologyJson: TEST_TOPOLOGY_JSON, autoDispatchAgents: false },
+  });
+
+  page.render(<Settings target={{ kind: "thing", workspace: page.team, thing: runId }} />);
+  await page.loaded();
+  await page.screen.findByText("Dispatch Policy");
+  await page.screen.findByText("Profile model bindings");
+
+  const autoSwitch = await page.screen.findByRole("switch", {
+    name: "Auto-dispatch RunAgent sessions (default: pull/advisory)",
+  });
+  await page.user.click(autoSwitch);
+  const saveBtn = await page.screen.findByRole("button", { name: "Save settings" });
+  await page.user.click(saveBtn);
+  await page.screen.findByText("Settings saved.");
+
+  const autoDispatch = await page.host.root(async (callCtx) => {
+    const ref = withTicks(
+      await callCtx.get(ArbiterRun.contract, { workspace: page.team, thing: runId }),
+      "inspect",
+    );
+    assert.ok(ref !== undefined);
+    return ref.config.value.autoDispatchAgents;
+  }, ctx);
+  assert.equal(autoDispatch, true);
   assert.equal(page.errors.length, 0, `unexpected errors: ${JSON.stringify(page.errors)}`);
 });

@@ -5,6 +5,7 @@ import { ARBITER_TOOL_SWITCHES, ArbiterRun, ArbiterRunView, ArbiterTools } from 
 import { messages } from "./messages.ts";
 import { RunMake } from "./run-make.tsx";
 import { RUN_PAGE_READ, RunPage } from "./run-page.tsx";
+import { RUN_SETTINGS_READ, RunSettingsPart } from "./run-settings.tsx";
 
 export default defineFacet((_host, self) => {
   thingPage(self, ArbiterRun, {
@@ -20,6 +21,7 @@ export default defineFacet((_host, self) => {
       },
     ],
     make: { component: RunMake },
+    settings: { component: RunSettingsPart, read: RUN_SETTINGS_READ },
   });
   switchesPage(self, ArbiterTools, {
     title: messages.message("toolsKindTitle"),
@@ -35,29 +37,29 @@ export default defineFacet((_host, self) => {
       snapshot: { label: messages.message("switchSnapshot") },
       digest: { label: messages.message("switchDigest") },
       decide: { label: messages.message("switchDecide") },
-      "export-replay": { label: messages.message("switchExportReplay") },
+      export_replay: { label: messages.message("switchExportReplay") },
       step: {
         heading: messages.message("switchGroupOperate"),
         label: messages.message("switchStep"),
       },
-      "claim-work": { label: messages.message("switchClaimWork") },
-      "complete-work-node": { label: messages.message("switchCompleteWorkNode") },
+      claim_work: { label: messages.message("switchClaimWork") },
+      complete_work_node: { label: messages.message("switchCompleteWorkNode") },
       complete: { label: messages.message("switchComplete") },
-      "board-post": { label: messages.message("switchBoardPost") },
-      "board-subscribe": { label: messages.message("switchBoardSubscribe") },
-      "board-unsubscribe": { label: messages.message("switchBoardUnsubscribe") },
-      "board-open-task": { label: messages.message("switchBoardOpenTask") },
-      "board-claim": { label: messages.message("switchBoardClaim") },
-      "bind-peer-session": { label: messages.message("switchBindPeerSession") },
-      "confirm-doctrine-reload": { label: messages.message("switchConfirmDoctrineReload") },
-      "record-adversarial-review": { label: messages.message("switchRecordAdversarialReview") },
-      "handle-compaction": { label: messages.message("switchHandleCompaction") },
-      "polish-work-graph": {
+      board_post: { label: messages.message("switchBoardPost") },
+      board_subscribe: { label: messages.message("switchBoardSubscribe") },
+      board_unsubscribe: { label: messages.message("switchBoardUnsubscribe") },
+      board_open_task: { label: messages.message("switchBoardOpenTask") },
+      board_claim: { label: messages.message("switchBoardClaim") },
+      bind_peer_session: { label: messages.message("switchBindPeerSession") },
+      confirm_doctrine_reload: { label: messages.message("switchConfirmDoctrineReload") },
+      record_adversarial_review: { label: messages.message("switchRecordAdversarialReview") },
+      handle_compaction: { label: messages.message("switchHandleCompaction") },
+      polish_work_graph: {
         heading: messages.message("switchGroupGovern"),
         label: messages.message("switchPolishWorkGraph"),
       },
-      "set-stage": { label: messages.message("switchSetStage") },
-      "apply-patch": { label: messages.message("switchApplyPatch") },
+      set_stage: { label: messages.message("switchSetStage") },
+      apply_patch: { label: messages.message("switchApplyPatch") },
     },
   });
   self.contribute(Translations, messages.translations);

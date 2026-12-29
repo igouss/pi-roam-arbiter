@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { agentTool, BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
   ids,
   owner as machineOwner,
@@ -486,7 +487,7 @@ describe("slice:agent-tools-and-rbac", () => {
       assert.ok(snap.summary.boardEntries >= 2);
       assert.equal(snap.peerBindings["agent-alpha"], harness.session);
 
-      // Flipping a tool switch off on ArbiterTools immediately refuses calls to that tool.
+      // Flipping a multi-word tool switch (`claim_work`) off on ArbiterTools drops and refuses it.
       const owner = await machineOwner(server, ctx);
       const toolsThingId = heldSwitches.at(-1)?.thing;
       assert.ok(toolsThingId !== undefined);
@@ -501,7 +502,7 @@ describe("slice:agent-tools-and-rbac", () => {
             "edit",
           );
           assert.ok(ref !== undefined, "owner must hold edit tick on ArbiterTools");
-          await ref.switchTool({ tool: "digest", on: false }, ownerCtx);
+          await ref.switchTool({ tool: "claim_work", on: false }, ownerCtx);
         },
         ctx,
         { principal: owner },
@@ -514,13 +515,34 @@ describe("slice:agent-tools-and-rbac", () => {
       if (nearestRef.disabled !== undefined) {
         await until(
           nearestRef.disabled as never,
-          (disabled: readonly string[]) => disabled.includes("digest"),
+          (disabled: readonly string[]) => disabled.includes("claim_work"),
           ctx,
         );
       }
-      await assert.rejects(() => callTool("digest", { run: made.run }), /switched off/);
+      await assert.rejects(
+        () =>
+          callTool("claim_work", {
+            run: made.run,
+            nodeId: "wn:topology-and-channels",
+            agentId: "agent-alpha",
+          }),
+        /switched off/,
+      );
+      const reEvaluated = switchedPart.value.part(heldSwitches, {
+        here: holding.here,
+        agent: holding.agent,
+        given: () => Promise.resolve("last"),
+      });
+      assert.ok(
+        !(reEvaluated.tools ?? []).some(
+          (tool) => tool.name === agentTool(ArbiterRun.name, "claim_work"),
+        ),
+        "switched-off multi-word tool must be omitted from offered tools",
+      );
 
-      // Verify checkpoint records (including deterministic noteRef) survive server restart.
+      // Verify checkpoint records (including deterministic noteRef) survive server restart,
+      // and SessionRemoved purges peerBindings referencing a deleted session.
+      const boundSession = harness.session;
       await harness.close(ctx);
       harness = undefined;
       server = await server.restart(ctx);
@@ -539,6 +561,37 @@ describe("slice:agent-tools-and-rbac", () => {
           assert.equal(ref.checkpoints.value[0]?.replacementAgentId, "agent-beta");
           assert.equal(ref.checkpoints.value[0]?.noteRef, `checkpoint:${rotated.step.env.now}`);
           assert.equal(ref.checkpoints.value[0]?.notes, "Tests green; resume budget module next.");
+          assert.equal(ref.peerBindings.value["agent-alpha"], boundSession);
+        },
+        ctx,
+        { principal: restartedOwner },
+      );
+
+      // Trigger SessionRemoved cleanup hooks and verify stale peerBindings are purged atomically.
+      const removalHooks = (await server.host.registry(SessionRemoved, ctx)).value;
+      assert.ok(removalHooks.length > 0, "expected SessionRemoved cleanup hook");
+      await server.host.root(async (rootCtx) => {
+        for (const step of removalHooks) {
+          await step(boundSession, rootCtx);
+        }
+      }, ctx);
+
+      await server.host.root(
+        async (ownerCtx) => {
+          const ref = withTicks(
+            await ownerCtx.get(ArbiterRun.contract, {
+              workspace: sessionWorkspace,
+              thing: made.run,
+            }),
+            "inspect",
+          );
+          assert.ok(ref !== undefined);
+          await until(
+            ref.peerBindings,
+            (bindings) => bindings["agent-alpha"] === undefined,
+            ownerCtx,
+          );
+          assert.equal(ref.peerBindings.value["agent-alpha"], undefined);
         },
         ctx,
         { principal: restartedOwner },

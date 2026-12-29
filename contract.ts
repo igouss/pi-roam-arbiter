@@ -616,29 +616,29 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
 export type ArbiterRunId = IdOf<typeof ArbiterRun>;
 export const ArbiterRunId = str<ArbiterRunId>({ min: 1, max: 200 });
 
-/** Ordered switch names for `ArbiterTools`, matching the `defineTool` names in `agent-tools.ts`. */
+/** Ordered switch names for `ArbiterTools`, matching `switchOf(agentTool(ArbiterRun.name, ...))`. */
 export const ARBITER_TOOL_SWITCHES = [
   "make",
   "snapshot",
   "digest",
   "decide",
-  "export-replay",
+  "export_replay",
   "step",
-  "claim-work",
-  "complete-work-node",
+  "claim_work",
+  "complete_work_node",
   "complete",
-  "board-post",
-  "board-subscribe",
-  "board-unsubscribe",
-  "board-open-task",
-  "board-claim",
-  "bind-peer-session",
-  "confirm-doctrine-reload",
-  "record-adversarial-review",
-  "handle-compaction",
-  "polish-work-graph",
-  "set-stage",
-  "apply-patch",
+  "board_post",
+  "board_subscribe",
+  "board_unsubscribe",
+  "board_open_task",
+  "board_claim",
+  "bind_peer_session",
+  "confirm_doctrine_reload",
+  "record_adversarial_review",
+  "handle_compaction",
+  "polish_work_graph",
+  "set_stage",
+  "apply_patch",
 ] as const;
 
 export type ArbiterToolSwitch = (typeof ARBITER_TOOL_SWITCHES)[number];

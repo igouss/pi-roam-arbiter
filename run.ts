@@ -32,7 +32,7 @@ import {
   type WasmKernelHost,
 } from "./kernel.ts";
 import { messages } from "./messages.ts";
-import { ArbiterStore, type StoredProjection } from "./store.ts";
+import { ArbiterStore, EMPTY_PROJECTION, type StoredProjection } from "./store.ts";
 
 const MAX_DISPATCH_DEPTH = 4;
 
@@ -196,8 +196,17 @@ export function serveArbiterRun(
     policy: { restrict: {} },
     implement: ({ thing, workspace, granted, self }) => {
       const store = self.get(ArbiterStore, {});
-      const projection = store.projection.at(thing);
-      const pendingRequests = store.pendingRequests.at(thing);
+      const projectionQuery = self.liveQuery(store.projection.of, { run: thing }, { first: 1 });
+      const pendingQuery = self.liveQuery(store.pendingRequests.of, { run: thing }, { first: 1 });
+      const peerBindingsQuery = self.liveQuery(
+        store.peerBindings.ofRun,
+        { run: thing },
+        { first: 256 },
+      );
+      const projection = self.derive(
+        [projectionQuery],
+        ([{ rows }]) => rows[0] ?? EMPTY_PROJECTION,
+      );
 
       const assertGovernIfNeeded = (command: KernelJsonObject): void => {
         if (isGovernanceCommand(command) && !granted.has("govern")) {
@@ -245,20 +254,17 @@ export function serveArbiterRun(
       }> => {
         const dispatchDepth = options.dispatchDepth ?? 0;
         const outcome = await kernelHost.enqueueRun(thing, async () => {
-          const currentState = await store.kernelState.get(thing, ctx);
-          const currentLog = await store.commandLog.get(thing, ctx);
-          const currentProj = await store.projection.get(thing, ctx);
-          const currentPending = (await store.pendingRequests.get(thing, ctx)) ?? { items: [] };
-          if (currentState === undefined || currentLog === undefined || currentProj === undefined) {
+          const current = await store.getRun({ run: thing }, ctx);
+          if (current === null) {
             throw new Error(`arbiter: run ${thing} store state is not initialized`);
           }
 
-          const env = resolveNextEnv(currentProj.clock, currentLog, explicitEnv);
+          const env = resolveNextEnv(current.projection.clock, current.commandLog, explicitEnv);
           const command =
             typeof commandOrBuilder === "function" ? commandOrBuilder(env.now) : commandOrBuilder;
-          const transition = await kernelHost.step(currentState.stateJson, command, env);
+          const transition = await kernelHost.step(current.kernelState, command, env);
           const pendingUpdate = updatePendingRequests(
-            currentPending.items,
+            current.pendingRequests.items,
             command,
             transition.status,
             transition.output,
@@ -266,9 +272,9 @@ export function serveArbiterRun(
           );
 
           const nextLog: CommandLogSchema = {
-            ...currentLog,
+            ...current.commandLog,
             entries: [
-              ...currentLog.entries,
+              ...current.commandLog.entries,
               {
                 env,
                 command: structuredClone(command),
@@ -280,29 +286,28 @@ export function serveArbiterRun(
           };
 
           const nextProjection: StoredProjection = {
-            topologyName: currentProj.topologyName,
-            schemaVersion: currentProj.schemaVersion,
+            topologyName: current.projection.topologyName,
+            schemaVersion: current.projection.schemaVersion,
             stage: transition.stage,
             doctrineRev: transition.doctrineRev,
             clock: transition.clock,
             stateDigest: transition.stateDigest,
             summary: transition.summary,
             checkpoints: appendCheckpointRecord(
-              currentProj.checkpoints,
+              current.projection.checkpoints,
               options.checkpoint,
               transition,
-              currentProj.config,
+              current.projection.config,
               env.now,
             ),
-            peerBindings: currentProj.peerBindings,
-            config: currentProj.config,
+            config: current.projection.config,
             lastProblem: null,
           };
 
           await store.commitStep(
             {
               run: thing,
-              kernelState: { stateJson: transition.stateJson },
+              kernelState: transition.stateJson,
               commandLog: nextLog,
               projection: nextProjection,
               pendingRequests: { items: pendingUpdate.items },
@@ -314,9 +319,9 @@ export function serveArbiterRun(
             result: toStepMethodResult(env, transition),
             doctrineRev: transition.doctrineRev,
             summary: transition.summary,
-            peerBindings: currentProj.peerBindings,
+            peerBindings: current.peerBindings,
             added: pendingUpdate.added,
-            config: currentProj.config,
+            config: current.projection.config,
           };
         });
 
@@ -343,11 +348,14 @@ export function serveArbiterRun(
             bindPeer: (peerId, session) => bindPeerSessionInternal(peerId, session, ctx),
             updatePendingRequest: (requestId, update) =>
               kernelHost.enqueueRun(thing, async () => {
-                const latest = (await store.pendingRequests.get(thing, ctx)) ?? { items: [] };
+                const latest = await store.getRun({ run: thing }, ctx);
+                if (latest === null) {
+                  return;
+                }
                 const items =
                   update.action === "remove"
-                    ? latest.items.filter((item) => item.id !== requestId)
-                    : latest.items.map((item) =>
+                    ? latest.pendingRequests.items.filter((item) => item.id !== requestId)
+                    : latest.pendingRequests.items.map((item) =>
                         item.id === requestId
                           ? {
                               ...item,
@@ -383,22 +391,27 @@ export function serveArbiterRun(
         clock: () => self.derive([projection], ([p]) => p.clock),
         stateDigest: () => self.derive([projection], ([p]) => p.stateDigest),
         summary: () => self.derive([projection], ([p]) => p.summary),
-        pendingRequests: () => self.derive([pendingRequests], ([p]) => p.items),
+        pendingRequests: () => self.derive([pendingQuery], ([{ rows }]) => rows[0]?.items ?? []),
         checkpoints: () => self.derive([projection], ([p]) => p.checkpoints),
-        peerBindings: () => self.derive([projection], ([p]) => p.peerBindings),
+        peerBindings: () =>
+          self.derive([peerBindingsQuery], ([{ rows }]) => {
+            const bindings: Record<string, SessionId> = {};
+            for (const row of rows) {
+              bindings[row.peerId] = row.session;
+            }
+            return bindings;
+          }),
         config: () => self.derive([projection], ([p]) => p.config),
         lastProblem: () => self.derive([projection], ([p]) => p.lastProblem),
 
         decide: async ({ command, env: explicitEnv }, ctx) => {
           const parsed = parseCommandInput(command);
-          const currentState = await store.kernelState.get(thing, ctx);
-          const currentLog = await store.commandLog.get(thing, ctx);
-          const currentProj = await store.projection.get(thing, ctx);
-          if (currentState === undefined || currentLog === undefined || currentProj === undefined) {
+          const current = await store.getRun({ run: thing }, ctx);
+          if (current === null) {
             throw new Error(`arbiter: run ${thing} store state is not initialized`);
           }
-          const env = resolveNextEnv(currentProj.clock, currentLog, explicitEnv);
-          const transition = await kernelHost.decide(currentState.stateJson, parsed, env);
+          const env = resolveNextEnv(current.projection.clock, current.commandLog, explicitEnv);
+          const transition = await kernelHost.decide(current.kernelState, parsed, env);
           return toStepMethodResult(env, transition);
         },
 
@@ -644,24 +657,26 @@ export function serveArbiterRun(
           ),
 
         configure: async (changes, ctx) => {
-          const current = await store.projection.get(thing, ctx);
-          if (current === undefined) {
+          const current = await store.getRun({ run: thing }, ctx);
+          if (current === null) {
             throw new Error(`arbiter: run ${thing} store state is not initialized`);
           }
           const nextConfig: RunConfig = {
             verifyMachine:
               changes.verifyMachine === undefined
-                ? current.config.verifyMachine
+                ? current.projection.config.verifyMachine
                 : changes.verifyMachine,
-            allowLocalVerify: changes.allowLocalVerify ?? current.config.allowLocalVerify,
-            autoDispatchAgents: changes.autoDispatchAgents ?? current.config.autoDispatchAgents,
+            allowLocalVerify:
+              changes.allowLocalVerify ?? current.projection.config.allowLocalVerify,
+            autoDispatchAgents:
+              changes.autoDispatchAgents ?? current.projection.config.autoDispatchAgents,
             doctrineText:
               changes.doctrineText === undefined
-                ? current.config.doctrineText
+                ? current.projection.config.doctrineText
                 : changes.doctrineText,
             profileModels:
               changes.profileModels === undefined
-                ? current.config.profileModels
+                ? current.projection.config.profileModels
                 : structuredClone(changes.profileModels),
           };
           await store.setConfig({ run: thing, config: nextConfig }, ctx);
@@ -670,16 +685,15 @@ export function serveArbiterRun(
 
         reset: (_args, ctx) =>
           kernelHost.enqueueRun(thing, async () => {
-            const storedTopology = await store.topology.get(thing, ctx);
-            const currentProj = await store.projection.get(thing, ctx);
-            if (storedTopology === undefined || currentProj === undefined) {
+            const current = await store.getRun({ run: thing }, ctx);
+            if (current === null) {
               throw new Error(`arbiter: run ${thing} store state is not initialized`);
             }
-            const initialized = await kernelHost.initializeTopology(storedTopology.topologyJson);
+            const initialized = await kernelHost.initializeTopology(current.topology.topologyJson);
             await store.commitStep(
               {
                 run: thing,
-                kernelState: { stateJson: initialized.stateJson },
+                kernelState: initialized.stateJson,
                 commandLog: makeInitialCommandLog(
                   initialized.topologyName,
                   initialized.stateDigest,
@@ -694,11 +708,11 @@ export function serveArbiterRun(
                   stateDigest: initialized.stateDigest,
                   summary: initialized.summary,
                   checkpoints: [],
-                  peerBindings: {},
-                  config: currentProj.config,
+                  config: current.projection.config,
                   lastProblem: null,
                 },
                 pendingRequests: { items: [] },
+                clearPeerBindings: true,
               },
               ctx,
             );
@@ -706,16 +720,14 @@ export function serveArbiterRun(
           }),
 
         exportReplay: async (_args, ctx) => {
-          const storedTopology = await store.topology.get(thing, ctx);
-          const storedLog = await store.commandLog.get(thing, ctx);
-          const storedProj = await store.projection.get(thing, ctx);
-          if (storedTopology === undefined || storedLog === undefined || storedProj === undefined) {
+          const current = await store.getRun({ run: thing }, ctx);
+          if (current === null) {
             throw new Error(`arbiter: run ${thing} store state is not initialized`);
           }
           return {
-            topology: JSON.parse(storedTopology.topologyJson) as KernelJsonObject,
-            commandLog: structuredClone(storedLog),
-            stateDigest: storedProj.stateDigest,
+            topology: JSON.parse(current.topology.topologyJson) as KernelJsonObject,
+            commandLog: structuredClone(current.commandLog),
+            stateDigest: current.projection.stateDigest,
           };
         },
       };
@@ -732,7 +744,7 @@ export function serveArbiterRun(
             topologyName: initialized.topologyName,
             schemaVersion: initialized.schemaVersion,
           },
-          kernelState: { stateJson: initialized.stateJson },
+          kernelState: initialized.stateJson,
           commandLog: makeInitialCommandLog(
             initialized.topologyName,
             initialized.stateDigest,
@@ -747,7 +759,6 @@ export function serveArbiterRun(
             stateDigest: initialized.stateDigest,
             summary: initialized.summary,
             checkpoints: [],
-            peerBindings: {},
             config: normalizeConfig(input),
             lastProblem: null,
           },

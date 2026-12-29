@@ -87,5 +87,11 @@ export const messages = arbiterPlugin.messages({
     resetConfirm: "Confirm reset",
     resetHint:
       "Resetting clears the command log and restores the initial validated topology state.",
+    saveSettingsButton: "Save settings",
+    settingsSaved: "Settings saved.",
+    profileIdPlaceholder: "Capability profile ID (e.g. frontier-reasoner)",
+    addProfileModelButton: "Add profile binding",
+    removeProfileModelButton: "Remove",
+    noProfileModels: "No per-profile model overrides configured (uses workspace default).",
   },
 });
