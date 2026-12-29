@@ -16,6 +16,7 @@ import {
   ServerRuntime,
   Things,
 } from "@earendil-works/pi-roam/v1/server";
+import { setSessionInbox } from "@earendil-works/pi-roam/v1/server/agent-to-agent";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type {
@@ -410,6 +411,11 @@ export function createPiRoamHostPorts(): HostPorts {
           rootCtx,
         );
         const session = made.workspace as unknown as SessionId;
+        try {
+          await setSessionInbox(session, "open", rootCtx);
+        } catch {
+          // Minimal test hosts without the built-in agent-to-agent plugin still spawn cleanly.
+        }
         const control = await rootCtx.get(SessionControl, { session });
         await control.send(
           {

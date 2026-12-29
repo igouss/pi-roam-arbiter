@@ -13,6 +13,7 @@ import {
   RowHeading,
   type ThingViewProps,
   useAction,
+  useCommand,
   useMessages,
   useMessageText,
 } from "@earendil-works/pi-roam/v1/web";
@@ -32,6 +33,7 @@ import type {
   RunSummary,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { ExportReplayCommand } from "./run-shell.tsx";
 
 /** State members watched by the native `igouss.arbiter.run` status view. */
 export const RUN_PAGE_READ = [
@@ -99,6 +101,8 @@ export function RunPage({ held }: ThingViewProps<typeof ArbiterRun, typeof RUN_P
       );
     }
   };
+
+  useCommand(ExportReplayCommand, inspect === undefined ? undefined : handleExport);
 
   const handleReset = async () => {
     if (govern === undefined) {

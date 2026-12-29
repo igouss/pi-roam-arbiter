@@ -1,11 +1,37 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { StepsIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+  command,
+  Recommended,
+  requestForm,
+  StepsIcon,
+  thingPage,
+} from "@earendil-works/pi-roam/v1/web";
+import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
-import { ARBITER_TOOL_SWITCHES, ArbiterRun, ArbiterRunView, ArbiterTools } from "./contract.ts";
+import { thingMention } from "@earendil-works/pi-roam/v1/web/mentions";
+import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+  ARBITER_TOOL_SWITCHES,
+  ArbiterLockOverride,
+  ArbiterRun,
+  ArbiterRunView,
+  ArbiterTools,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
+import { arbiterPlugin } from "./plugin.ts";
 import { RunMake } from "./run-make.tsx";
 import { RUN_PAGE_READ, RunPage } from "./run-page.tsx";
 import { RUN_SETTINGS_READ, RunSettingsPart } from "./run-settings.tsx";
+import {
+  ARBITER_RAIL_SECTION,
+  ARBITER_SWARM_SIDE_PART,
+  ArbiterSessionChip,
+  ExportReplayCommand,
+  OpenSwarmCommand,
+  registerArbiterToolCards,
+} from "./run-shell.tsx";
 
 export default defineFacet((_host, self) => {
   thingPage(self, ArbiterRun, {
@@ -23,6 +49,27 @@ export default defineFacet((_host, self) => {
     make: { component: RunMake },
     settings: { component: RunSettingsPart, read: RUN_SETTINGS_READ },
   });
+  requestForm(self, ArbiterLockOverride);
+  thingMention(self, ArbiterRun, {
+    title: messages.message("kindTitle"),
+    icon: StepsIcon,
+  });
+  registerArbiterToolCards(self);
+  command(self, OpenSwarmCommand);
+  command(self, ExportReplayCommand);
+  self.contribute(SessionParts, [
+    {
+      slot: "header",
+      part: arbiterPlugin.id("session-chip"),
+      component: ArbiterSessionChip,
+    },
+    ARBITER_SWARM_SIDE_PART,
+  ]);
+  self.contribute(CodingRailSections, [ARBITER_RAIL_SECTION]);
+  self.contribute(Recommended, [
+    { place: Project, kinds: [ArbiterRun] },
+    { place: SessionWorkspace, kinds: [ArbiterRun] },
+  ]);
   switchesPage(self, ArbiterTools, {
     title: messages.message("toolsKindTitle"),
     icon: StepsIcon,

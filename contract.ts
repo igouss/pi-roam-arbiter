@@ -14,6 +14,7 @@ import {
   oneOf,
   opt,
   Problem,
+  participant,
   SessionId,
   type Static,
   str,
@@ -655,3 +656,27 @@ export const ArbiterToolsSwitches = arbiterPlugin.thingValue(
   "switches",
   switchesValue(ARBITER_TOOL_SWITCHES),
 );
+
+/**
+ * Native Pi Roam approval request raised by the `beforeTool` lock guard when an agent
+ * attempts to write/edit a path currently covered by an active sibling `ResourceLock`.
+ */
+export const ArbiterLockOverride = arbiterPlugin.request("lock-override", {
+  version: 1,
+  input: obj({
+    run: ArbiterRunId,
+    scope: str({ min: 1, max: 512 }),
+    owner: str({ min: 1, max: 160 }),
+    tool: str({ min: 1, max: 120 }),
+    target: str({ min: 1, max: 2000 }),
+  }),
+  answer: obj({ allow: bool() }),
+  answeredBy: { atLeast: participant },
+  raisedBy: "agents",
+  workerRaise: true,
+  notice: false,
+  title: messages.message("lockOverrideTitle"),
+  describe: ({ scope, owner, tool }) =>
+    `Override Arbiter lock on ${scope} (held by ${owner}) for ${tool}`,
+  waiting: "Waiting for a person to approve overriding an active sibling Arbiter lock",
+});

@@ -25,6 +25,7 @@
     "check": "npm run typecheck && npm run lint && npm run check:plugin",
     "test:server": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=60000 test/*.test.ts",
     "test:page": "node --disable-warning=ExperimentalWarning test/run-page-tests.ts",
+    "test:hotswap": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=240000 test/hotswap/*.test.ts",
     "test": "npm run test:server && npm run test:page"
   },
   "devDependencies": {
