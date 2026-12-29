@@ -24,7 +24,10 @@ files = [
   "agent-tools.ts",
   "kernel.ts",
   "run.ts",
+  "run-make.tsx",
+  "run-page.tsx",
   "server.ts",
   "store.ts",
+  "web.tsx",
   "worker.ts",
 ]

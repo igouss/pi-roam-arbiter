@@ -14,6 +14,7 @@ export const messages = arbiterPlugin.messages({
     governRequired: "Governance commands (set_stage and apply_patch) require the govern tick.",
     localVerifyRefused:
       "Local verification on This device requires explicit allowLocalVerify opt-in; select an igouss.gondolin sandbox.",
+    topologyHeading: "Topology IR",
     topologyJsonLabel: "Canonical topology JSON IR",
     topologyJsonHint:
       "Paste canonical JSON IR (schema_version = 1). Author TOML externally with `arbiter compile`.",
