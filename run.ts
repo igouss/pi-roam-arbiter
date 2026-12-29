@@ -3,6 +3,7 @@ import {
   type FacetHost,
   forbidden,
   type PiRoamPrincipal,
+  type Self,
   type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
@@ -29,6 +30,15 @@ import {
 import { messages } from "./messages.ts";
 import { ArbiterStore, type StoredProjection } from "./store.ts";
 
+/** Mutation applied to a tracked `pendingRequests` entry by `RunRequestDispatcher`. */
+export type PendingRequestUpdate =
+  | { readonly action: "remove" }
+  | {
+      readonly action: "status";
+      readonly dispatchStatus: "pending" | "dispatched" | "failed";
+      readonly lastError: string | null;
+    };
+
 /** Optional outbound host request dispatcher plugged in by `slice:live-request-dispatch`. */
 export interface RunRequestDispatcher {
   dispatchAdded(args: {
@@ -36,11 +46,16 @@ export interface RunRequestDispatcher {
     readonly workspace: WorkspaceId;
     readonly added: readonly PendingRequestRecord[];
     readonly config: RunConfig;
+    readonly self: Pick<Self<PiRoamPrincipal>, "get" | "registry">;
     readonly ctx: Ctx<PiRoamPrincipal>;
     readonly executeKernelStep: (
       command: KernelJsonObject,
       explicitEnv?: KernelEnv,
     ) => Promise<StepMethodResult>;
+    readonly updatePendingRequest: (
+      requestId: string,
+      update: PendingRequestUpdate,
+    ) => Promise<void>;
   }): Promise<void>;
 }
 
@@ -266,11 +281,29 @@ export function serveArbiterRun(
             workspace,
             added: outcome.added,
             config: outcome.config,
+            self,
             ctx,
             executeKernelStep: async (cmd, env) => {
               const nested = await executeCommittedStep(cmd, env, ctx, { skipDispatch: true });
               return nested.result;
             },
+            updatePendingRequest: (requestId, update) =>
+              kernelHost.enqueueRun(thing, async () => {
+                const latest = (await store.pendingRequests.get(thing, ctx)) ?? { items: [] };
+                const items =
+                  update.action === "remove"
+                    ? latest.items.filter((item) => item.id !== requestId)
+                    : latest.items.map((item) =>
+                        item.id === requestId
+                          ? {
+                              ...item,
+                              dispatchStatus: update.dispatchStatus,
+                              lastError: update.lastError,
+                            }
+                          : item,
+                      );
+                await store.setPendingRequests({ run: thing, pendingRequests: { items } }, ctx);
+              }),
           });
         }
 
