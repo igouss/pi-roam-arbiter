@@ -6,12 +6,24 @@ import { ArbiterRun, ArbiterRunView } from "../contract.ts";
 import { RunMake } from "../run-make.tsx";
 
 const TEST_TOPOLOGY_JSON = JSON.stringify({
-  schema_version: 1,
+  schema_version: 2,
   name: "ui-status-test",
   stage: "execution_space",
   capability_profiles: [
-    { id: "fast-transform", lab_lineage: "lab-c", context_budget: 16000 },
-    { id: "frontier-reasoner", lab_lineage: "lab-a", context_budget: 128000 },
+    {
+      id: "fast-transform",
+      lab_lineage: "lab-c",
+      context_budget: 16000,
+      reasoning_effort: "low",
+      coordination_style: "fast_transform",
+    },
+    {
+      id: "frontier-reasoner",
+      lab_lineage: "lab-a",
+      context_budget: 128000,
+      reasoning_effort: "high",
+      coordination_style: "message_board_peer",
+    },
   ],
   operators: [
     { id: "ingress", kind: "ingress_gate" },
@@ -59,6 +71,8 @@ const TEST_TOPOLOGY_JSON = JSON.stringify({
       rate_limit_per_window: 20,
       window_ticks: 10,
       entry_ttl_ticks: 50,
+      budget_pool: "main",
+      wakeup_cost: 5,
       subscriptions: { "agent-alpha": ["status"] },
     },
   ],
@@ -140,6 +154,7 @@ it("renders native ArbiterRun status view with zero iframes and exports replay b
         entryId: "entry-ui-1",
         author: "agent-ui",
         topic: "status",
+        signalKind: "pre_verify_pitch",
         mentions: ["@agent-alpha"],
         bodyRef: "cas:board:1",
       },
@@ -159,6 +174,9 @@ it("renders native ArbiterRun status view with zero iframes and exports replay b
   await page.screen.findByText("main");
   await page.screen.findByText("closed");
   await page.screen.findByText("entry-ui-1");
+  await page.screen.findByText("pre_verify_pitch");
+  await page.screen.findByText("Board Subscriptions");
+  await page.screen.findByText("Lateral Peer Session Bindings");
   await page.screen.findByText("wake:main-board:entry-ui-1:agent-alpha");
   assert.equal(document.querySelectorAll("iframe").length, 0, "expected zero iframe elements");
 

@@ -14,6 +14,7 @@ import {
   oneOf,
   opt,
   Problem,
+  SessionId,
   type Static,
   str,
   union,
@@ -22,6 +23,7 @@ import {
   viewer,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { ModelChoice, switchesValue, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { arbiterPlugin } from "./plugin.ts";
 
@@ -36,9 +38,20 @@ export const ArbiterRunView = arbiterPlugin.view("status");
 export const ReasoningStage = oneOf("plan_space", "work_graph_space", "execution_space");
 export type ReasoningStage = Static<typeof ReasoningStage>;
 
-/** Work graph polish status projected from `TopologyState.stage_gate.polish`. */
+/** Work graph polish status projected from `StateProjection.polish`. */
 export const PolishStatus = oneOf("draft", "polished");
 export type PolishStatus = Static<typeof PolishStatus>;
+
+/** Structured fail-fast signal kind attached to a `Board` entry. */
+export const BoardSignalKind = oneOf(
+  "note",
+  "dead_end",
+  "interface_hazard",
+  "pre_verify_pitch",
+  "handoff",
+  "ritual_feedback",
+);
+export type BoardSignalKind = Static<typeof BoardSignalKind>;
 
 /** Typed failure classification returned to `Command::Complete`. */
 export const FailureClass = oneOf("transient", "permanent", "refused");
@@ -61,7 +74,7 @@ export const LedgerCounts = obj({
 });
 export type LedgerCounts = Static<typeof LedgerCounts>;
 
-/** Active exclusive TTL-scoped write lease projected from `TopologyState.locks`. */
+/** Active exclusive TTL-scoped write lease projected from `StateProjection.locks`. */
 export const LockLeaseView = obj({
   scope: str(),
   owner: str(),
@@ -71,7 +84,7 @@ export const LockLeaseView = obj({
 });
 export type LockLeaseView = Static<typeof LockLeaseView>;
 
-/** Bounded channel depth projected from `TopologyState.channels` and IR capacities. */
+/** Bounded channel depth projected from `StateProjection.channels`. */
 export const ChannelDepthView = obj({
   id: str(),
   from: str(),
@@ -82,7 +95,7 @@ export const ChannelDepthView = obj({
 });
 export type ChannelDepthView = Static<typeof ChannelDepthView>;
 
-/** Budget pool utilization and hysteresis breaker state projected from `TopologyState.budget_pools`. */
+/** Budget pool utilization and hysteresis breaker state projected from `StateProjection.budgets`. */
 export const BudgetPoolView = obj({
   id: str(),
   spendLimit: int({ min: 0 }),
@@ -94,21 +107,42 @@ export const BudgetPoolView = obj({
 });
 export type BudgetPoolView = Static<typeof BudgetPoolView>;
 
-/** Append-only board entry projected from `TopologyState.boards`. */
+/** Append-only board entry projected from `StateProjection.recent_board_entries`. */
 export const BoardEntryView = obj({
   boardId: str(),
   entryId: str(),
   author: str(),
   topic: str(),
+  signalKind: union([BoardSignalKind, nul()]),
   mentions: arr(str()),
   ritualTag: union([str(), nul()]),
   bodyRef: str(),
   postedAt: int({ min: 0 }),
   wokenSubscribers: arr(str()),
+  shedSubscribers: arr(str()),
 });
 export type BoardEntryView = Static<typeof BoardEntryView>;
 
-/** Habit distillation candidate projected from `TopologyState.compiler.patterns`. */
+/** Active topic subscription projected from `StateProjection.board_subscriptions`. */
+export const BoardSubscriptionView = obj({
+  boardId: str(),
+  subscriberId: str(),
+  topics: arr(str()),
+});
+export type BoardSubscriptionView = Static<typeof BoardSubscriptionView>;
+
+/** Claimed WorkGraph node projected from `StateProjection.claimed_work_nodes`. */
+export const ClaimedWorkNodeView = obj({
+  nodeId: str(),
+  agentId: str(),
+  lockScope: str(),
+  testObligations: arr(str()),
+  contextDigest: str(),
+  checkpointNotes: arr(str()),
+});
+export type ClaimedWorkNodeView = Static<typeof ClaimedWorkNodeView>;
+
+/** Habit distillation candidate projected from `StateProjection.promotion_candidates`. */
 export const PromotionCandidateView = obj({
   pattern: str(),
   verifiedTraces: int({ min: 0 }),
@@ -131,6 +165,8 @@ export const RunSummary = obj({
   channels: arr(ChannelDepthView),
   budgets: arr(BudgetPoolView),
   recentBoardEntries: arr(BoardEntryView),
+  boardSubscriptions: arr(BoardSubscriptionView),
+  claimedWorkNodes: arr(ClaimedWorkNodeView),
   promotionCandidates: arr(PromotionCandidateView),
 });
 export type RunSummary = Static<typeof RunSummary>;
@@ -163,12 +199,21 @@ export const CheckpointRecord = obj({
 });
 export type CheckpointRecord = Static<typeof CheckpointRecord>;
 
+/** Mapping from abstract `CapabilityProfile` IDs to concrete Pi Roam `ModelChoice` bindings. */
+export const ProfileModelMap = map(ModelChoice);
+export type ProfileModelMap = Static<typeof ProfileModelMap>;
+
+/** Mapping from Arbiter logical peer/operator IDs to live Pi Roam `SessionId`s. */
+export const PeerBindingsMap = map(SessionId);
+export type PeerBindingsMap = Static<typeof PeerBindingsMap>;
+
 /** Per-run host dispatch configuration. */
 export const RunConfig = obj({
   verifyMachine: union([MachineId, nul()]),
   allowLocalVerify: bool(),
   autoDispatchAgents: bool(),
   doctrineText: union([str(), nul()]),
+  profileModels: ProfileModelMap,
 });
 export type RunConfig = Static<typeof RunConfig>;
 
@@ -179,6 +224,7 @@ export const ArbiterRunInput = obj({
   allowLocalVerify: opt(bool()),
   autoDispatchAgents: opt(bool()),
   doctrineText: opt(union([str(), nul()])),
+  profileModels: opt(ProfileModelMap),
 });
 export type ArbiterRunInput = Static<typeof ArbiterRunInput>;
 
@@ -352,6 +398,7 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
     summary: RunSummary,
     pendingRequests: arr(PendingRequestRecord),
     checkpoints: arr(CheckpointRecord),
+    peerBindings: PeerBindingsMap,
     config: RunConfig,
     lastProblem: ProblemOrNull,
   },
@@ -379,6 +426,12 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
       }),
       StepMethodResult,
     ),
+    polishWorkGraph: method(
+      obj({
+        env: opt(KernelEnv),
+      }),
+      StepMethodResult,
+    ),
     claimWork: method(
       obj({
         nodeId: str({ min: 1 }),
@@ -386,6 +439,14 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
         lockScopes: opt(arr(str())),
         ttlTicks: opt(int({ min: 1 })),
         reason: opt(str()),
+        env: opt(KernelEnv),
+      }),
+      StepMethodResult,
+    ),
+    completeWorkNode: method(
+      obj({
+        nodeId: str({ min: 1 }),
+        agentId: str({ min: 1 }),
         env: opt(KernelEnv),
       }),
       StepMethodResult,
@@ -404,9 +465,37 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
         entryId: str({ min: 1 }),
         author: str({ min: 1 }),
         topic: str({ min: 1 }),
+        signalKind: opt(union([BoardSignalKind, nul()])),
         mentions: opt(arr(str())),
         ritualTag: opt(union([str(), nul()])),
         bodyRef: str({ min: 1 }),
+        env: opt(KernelEnv),
+      }),
+      StepMethodResult,
+    ),
+    boardSubscribe: method(
+      obj({
+        boardId: str({ min: 1 }),
+        subscriber: str({ min: 1 }),
+        topics: arr(str({ min: 1 })),
+        env: opt(KernelEnv),
+      }),
+      StepMethodResult,
+    ),
+    boardUnsubscribe: method(
+      obj({
+        boardId: str({ min: 1 }),
+        subscriber: str({ min: 1 }),
+        topics: opt(arr(str({ min: 1 }))),
+        env: opt(KernelEnv),
+      }),
+      StepMethodResult,
+    ),
+    boardOpenTask: method(
+      obj({
+        boardId: str({ min: 1 }),
+        taskId: str({ min: 1 }),
+        title: str({ min: 1 }),
         env: opt(KernelEnv),
       }),
       StepMethodResult,
@@ -416,6 +505,32 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
         boardId: str({ min: 1 }),
         taskId: str({ min: 1 }),
         claimant: str({ min: 1 }),
+        env: opt(KernelEnv),
+      }),
+      StepMethodResult,
+    ),
+    bindPeerSession: method(
+      obj({
+        peerId: str({ min: 1 }),
+        session: union([SessionId, nul()]),
+      }),
+      PeerBindingsMap,
+    ),
+    confirmDoctrineReload: method(
+      obj({
+        agentId: str({ min: 1 }),
+        doctrineRev: int({ min: 0 }),
+        env: opt(KernelEnv),
+      }),
+      StepMethodResult,
+    ),
+    recordAdversarialReview: method(
+      obj({
+        itemId: str({ min: 1 }),
+        reviewerId: str({ min: 1 }),
+        reviewerLineage: str({ min: 1 }),
+        verdict: oneOf("approved", "rejected"),
+        notes: opt(str()),
         env: opt(KernelEnv),
       }),
       StepMethodResult,
@@ -442,6 +557,7 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
         allowLocalVerify: opt(bool()),
         autoDispatchAgents: opt(bool()),
         doctrineText: opt(union([str(), nul()])),
+        profileModels: opt(ProfileModelMap),
       }),
       RunConfig,
     ),
@@ -461,6 +577,7 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
         "summary",
         "pendingRequests",
         "checkpoints",
+        "peerBindings",
         "config",
         "lastProblem",
         "decide",
@@ -474,16 +591,23 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
         "inspect",
         "step",
         "claimWork",
+        "completeWorkNode",
         "complete",
         "boardPost",
+        "boardSubscribe",
+        "boardUnsubscribe",
+        "boardOpenTask",
         "boardClaim",
+        "bindPeerSession",
+        "confirmDoctrineReload",
+        "recordAdversarialReview",
         "handleCompaction",
       ],
       atLeast: editor,
     },
     govern: {
       label: messages.message("tickGovern"),
-      gives: ["operate", "setStage", "applyPatch", "configure", "reset"],
+      gives: ["operate", "setStage", "polishWorkGraph", "applyPatch", "configure", "reset"],
       atLeast: { people: editor, agents: admin },
     },
   },
@@ -492,3 +616,43 @@ export const ArbiterRun = arbiterPlugin.thing("run", {
 
 export type ArbiterRunId = IdOf<typeof ArbiterRun>;
 export const ArbiterRunId = str<ArbiterRunId>({ min: 1, max: 200 });
+
+/** Ordered switch names for `ArbiterTools`, matching the `defineTool` names in `agent-tools.ts`. */
+export const ARBITER_TOOL_SWITCHES = [
+  "make",
+  "snapshot",
+  "digest",
+  "decide",
+  "export-replay",
+  "step",
+  "claim-work",
+  "complete-work-node",
+  "complete",
+  "board-post",
+  "board-subscribe",
+  "board-unsubscribe",
+  "board-open-task",
+  "board-claim",
+  "bind-peer-session",
+  "confirm-doctrine-reload",
+  "record-adversarial-review",
+  "handle-compaction",
+  "polish-work-graph",
+  "set-stage",
+  "apply-patch",
+] as const;
+
+export type ArbiterToolSwitch = (typeof ARBITER_TOOL_SWITCHES)[number];
+
+/** Per-place tool switches controlling which `igouss__arbiter__run` tools agents receive. */
+export const ArbiterTools = arbiterPlugin.thing(
+  "tools",
+  toolSwitches(ARBITER_TOOL_SWITCHES, "Arbiter tools"),
+);
+
+/** Persisted per-thing value holding the disabled switches of an `ArbiterTools` thing. */
+export const ArbiterToolsSwitches = arbiterPlugin.thingValue(
+  ArbiterTools,
+  "switches",
+  switchesValue(ARBITER_TOOL_SWITCHES),
+);

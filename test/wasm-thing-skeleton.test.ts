@@ -147,7 +147,7 @@ describe("slice:wasm-thing-skeleton", () => {
         { principal: owner },
       );
 
-      const expectedDigest = "f1d89a4f030c1c7ab5de6dc6d622d07d";
+      const expectedDigest = "842977cb87d7f8da1350b5efc3de75c4";
       const expectedLedger = {
         total_ingested: 16,
         in_channels: 0,
@@ -205,7 +205,10 @@ describe("slice:wasm-thing-skeleton", () => {
           await writeFile(topoPath, JSON.stringify(bundle.topology, null, 2));
           await writeFile(logPath, JSON.stringify(bundle.commandLog, null, 2));
 
-          const cliOut = execFileSync("arbiter", ["replay", "--json", topoPath, logPath], {
+          const siblingCli = resolve(REPO_ROOT, "..", "arbiter", "target", "debug", "arbiter");
+          const arbiterBin =
+            process.env.ARBITER_BIN ?? (existsSync(siblingCli) ? siblingCli : "arbiter");
+          const cliOut = execFileSync(arbiterBin, ["replay", "--json", topoPath, logPath], {
             encoding: "utf8",
           });
           const report = JSON.parse(cliOut) as {

@@ -1,38 +1,170 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "minimal-dual-process",
   "stage": "execution_space",
-  "capability_profiles": [
+  "operators": [
     {
-      "id": "fast-transform",
-      "lab_lineage": "lab-c",
-      "context_budget": 16000
+      "id": "ingress",
+      "kind": "ingress_gate",
+      "capability_profile": null,
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
     },
     {
-      "id": "frontier-reasoner",
-      "lab_lineage": "lab-a",
-      "context_budget": 128000
+      "id": "actor",
+      "kind": "keyed_actor",
+      "capability_profile": null,
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
+    },
+    {
+      "id": "router",
+      "kind": "triage_router",
+      "capability_profile": null,
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
+    },
+    {
+      "id": "fast",
+      "kind": "fast_op",
+      "capability_profile": "fast-transform",
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
+    },
+    {
+      "id": "agent",
+      "kind": "agent_op",
+      "capability_profile": "frontier-reasoner",
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
+    },
+    {
+      "id": "verify",
+      "kind": "verify_gate",
+      "capability_profile": null,
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
+    },
+    {
+      "id": "compiler",
+      "kind": "habit_compiler",
+      "capability_profile": null,
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
+    },
+    {
+      "id": "prod",
+      "kind": "protected_sink",
+      "capability_profile": null,
+      "accepts_kind": null,
+      "emits_kind": null,
+      "triage": null,
+      "debounce_ticks": 0,
+      "budget_pool": null,
+      "estimated_cost": null,
+      "verify_policy": null,
+      "retry_channel": null
     }
   ],
-  "operators": [
-    { "id": "ingress", "kind": "ingress_gate" },
-    { "id": "actor", "kind": "keyed_actor" },
-    { "id": "router", "kind": "triage_router" },
-    { "id": "fast", "kind": "fast_op", "capability_profile": "fast-transform" },
-    { "id": "agent", "kind": "agent_op", "capability_profile": "frontier-reasoner" },
-    { "id": "verify", "kind": "verify_gate" },
-    { "id": "compiler", "kind": "habit_compiler" },
-    { "id": "prod", "kind": "protected_sink" }
-  ],
   "channels": [
-    { "id": "ch:ingress-actor", "from": "ingress", "to": "actor", "item_kind": "WorkItem", "capacity": 8 },
-    { "id": "ch:actor-router", "from": "actor", "to": "router", "item_kind": "WorkItem", "capacity": 8 },
-    { "id": "ch:router-fast", "from": "router", "to": "fast", "item_kind": "WorkItem", "capacity": 8 },
-    { "id": "ch:router-agent", "from": "router", "to": "agent", "item_kind": "WorkItem", "capacity": 6 },
-    { "id": "ch:fast-verify", "from": "fast", "to": "verify", "item_kind": "Candidate", "capacity": 8 },
-    { "id": "ch:agent-verify", "from": "agent", "to": "verify", "item_kind": "Candidate", "capacity": 6 },
-    { "id": "ch:verify-prod", "from": "verify", "to": "prod", "item_kind": "Verified", "capacity": 8 },
-    { "id": "ch:verify-compiler", "from": "verify", "to": "compiler", "item_kind": "VerifiedTrace", "capacity": 16 }
+    {
+      "id": "ch:ingress-actor",
+      "from": "ingress",
+      "to": "actor",
+      "item_kind": "WorkItem",
+      "capacity": 8
+    },
+    {
+      "id": "ch:actor-router",
+      "from": "actor",
+      "to": "router",
+      "item_kind": "WorkItem",
+      "capacity": 8
+    },
+    {
+      "id": "ch:router-fast",
+      "from": "router",
+      "to": "fast",
+      "item_kind": "WorkItem",
+      "capacity": 8
+    },
+    {
+      "id": "ch:router-agent",
+      "from": "router",
+      "to": "agent",
+      "item_kind": "WorkItem",
+      "capacity": 6
+    },
+    {
+      "id": "ch:fast-verify",
+      "from": "fast",
+      "to": "verify",
+      "item_kind": "Candidate",
+      "capacity": 8
+    },
+    {
+      "id": "ch:agent-verify",
+      "from": "agent",
+      "to": "verify",
+      "item_kind": "Candidate",
+      "capacity": 6
+    },
+    {
+      "id": "ch:verify-prod",
+      "from": "verify",
+      "to": "prod",
+      "item_kind": "Verified",
+      "capacity": 8
+    },
+    {
+      "id": "ch:verify-compiler",
+      "from": "verify",
+      "to": "compiler",
+      "item_kind": "VerifiedTrace",
+      "capacity": 16
+    }
   ],
   "budget_pools": [
     {
@@ -40,28 +172,60 @@
       "spend_limit": 1000,
       "burst_reserve": 150,
       "open_threshold_bps": 8000,
-      "close_threshold_bps": 5500
+      "close_threshold_bps": 5500,
+      "cooldown_ticks": 5,
+      "concurrency_limit": null
     }
   ],
   "verify_policies": [
     {
       "id": "gate-main",
-      "required_checks": ["just check", "arch-check check ."],
+      "required_checks": [
+        "just check",
+        "arch-check check ."
+      ],
       "max_retries": 2
     }
   ],
+  "capability_profiles": [
+    {
+      "id": "fast-transform",
+      "lab_lineage": "lab-c",
+      "context_budget": 16000,
+      "reasoning_effort": "low",
+      "coordination_style": "fast_transform"
+    },
+    {
+      "id": "frontier-reasoner",
+      "lab_lineage": "lab-a",
+      "context_budget": 128000,
+      "reasoning_effort": "max",
+      "coordination_style": "message_board_peer"
+    }
+  ],
+  "model_providers": [],
   "work_nodes": [
     {
       "id": "wn:topology-and-channels",
       "depends_on": [],
       "lock_scope": "crates/core/src/lib.rs",
-      "test_obligations": ["req:topology.static_validation", "inv:channel.bounded"]
+      "test_obligations": [
+        "req:topology.static_validation",
+        "inv:channel.bounded"
+      ]
     },
     {
       "id": "wn:actor-verify-budget",
-      "depends_on": ["wn:topology-and-channels"],
+      "depends_on": [
+        "wn:topology-and-channels"
+      ],
       "lock_scope": "crates/core/src/budget.rs",
-      "test_obligations": ["inv:budget.ceiling", "inv:budget.reserved_accounted"]
+      "test_obligations": [
+        "inv:budget.ceiling",
+        "inv:budget.reserved_accounted"
+      ]
     }
-  ]
+  ],
+  "boards": [],
+  "habit_compiler": null
 }

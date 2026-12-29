@@ -7,13 +7,16 @@ import {
   nul,
   obj,
   type PiRoamPrincipal,
+  SessionId,
   type Static,
   str,
+  union,
 } from "@earendil-works/pi-roam/v1";
 import {
   ArbiterRunId,
   CheckpointRecord,
   CommandLogSchema,
+  PeerBindingsMap,
   PendingRequestRecord,
   ProblemOrNull,
   ReasoningStage,
@@ -46,6 +49,7 @@ export const StoredProjection = obj({
   stateDigest: str(),
   summary: RunSummary,
   checkpoints: arr(CheckpointRecord),
+  peerBindings: PeerBindingsMap,
   config: RunConfig,
   lastProblem: ProblemOrNull,
 });
@@ -77,6 +81,8 @@ const EMPTY_SUMMARY: RunSummary = {
   channels: [],
   budgets: [],
   recentBoardEntries: [],
+  boardSubscriptions: [],
+  claimedWorkNodes: [],
   promotionCandidates: [],
 };
 
@@ -85,6 +91,7 @@ const EMPTY_CONFIG: RunConfig = {
   allowLocalVerify: false,
   autoDispatchAgents: false,
   doctrineText: null,
+  profileModels: {},
 };
 
 const TopologyDocument = arbiterPlugin.document("topology", {
@@ -95,7 +102,7 @@ const TopologyDocument = arbiterPlugin.document("topology", {
   initial: (): StoredTopology => ({
     topologyJson: "{}",
     topologyName: "",
-    schemaVersion: 1,
+    schemaVersion: 2,
   }),
   checkpointWhen: () => true,
 });
@@ -139,13 +146,14 @@ const ProjectionDocument = arbiterPlugin.document("summary", {
   persist: true,
   initial: (): StoredProjection => ({
     topologyName: "",
-    schemaVersion: 1,
+    schemaVersion: 2,
     stage: "plan_space",
     doctrineRev: 1,
     clock: 0,
     stateDigest: "",
     summary: structuredClone(EMPTY_SUMMARY),
     checkpoints: [],
+    peerBindings: {},
     config: structuredClone(EMPTY_CONFIG),
     lastProblem: null,
   }),
@@ -198,6 +206,14 @@ export const ArbiterStore = arbiterPlugin.local("store", {
         config: RunConfig,
       }),
       nul(),
+    ),
+    setPeerBinding: method(
+      obj({
+        run: ArbiterRunId,
+        peerId: str({ min: 1 }),
+        session: union([SessionId, nul()]),
+      }),
+      PeerBindingsMap,
     ),
     setPendingRequests: method(
       obj({
@@ -310,6 +326,27 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
           ctx,
         );
         return null;
+      },
+      setPeerBinding: async ({ run, peerId, session }, ctx) => {
+        let updated: Record<string, SessionId> = {};
+        await projection.change(
+          run,
+          (draft) => {
+            const next: Record<string, SessionId> = {};
+            for (const [key, value] of Object.entries(draft.peerBindings)) {
+              if (key !== peerId) {
+                next[key] = value;
+              }
+            }
+            if (session !== null) {
+              next[peerId] = session;
+            }
+            draft.peerBindings = next;
+            updated = structuredClone(next);
+          },
+          ctx,
+        );
+        return updated;
       },
       setPendingRequests: async ({ run, pendingRequests: nextPending }, ctx) => {
         await pendingRequests.change(

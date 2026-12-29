@@ -4,9 +4,10 @@ import {
   forbidden,
   type PiRoamPrincipal,
   type Self,
+  type SessionId,
   type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
   ArbiterRun,
   type ArbiterRunId,
@@ -15,8 +16,11 @@ import {
   type HandleCompactionResult,
   type KernelEnv,
   type KernelJsonObject,
+  type PeerBindingsMap,
   type PendingRequestRecord,
+  type ProfileModelMap,
   type RunConfig,
+  type RunSummary,
   type StepMethodResult,
 } from "./contract.ts";
 import {
@@ -29,6 +33,8 @@ import {
 } from "./kernel.ts";
 import { messages } from "./messages.ts";
 import { ArbiterStore, type StoredProjection } from "./store.ts";
+
+const MAX_DISPATCH_DEPTH = 4;
 
 /** Mutation applied to a tracked `pendingRequests` entry by `RunRequestDispatcher`. */
 export type PendingRequestUpdate =
@@ -46,12 +52,15 @@ export interface RunRequestDispatcher {
     readonly workspace: WorkspaceId;
     readonly added: readonly PendingRequestRecord[];
     readonly config: RunConfig;
+    readonly summary: RunSummary;
+    readonly peerBindings: PeerBindingsMap;
     readonly self: Pick<Self<PiRoamPrincipal>, "get" | "registry">;
     readonly ctx: Ctx<PiRoamPrincipal>;
     readonly executeKernelStep: (
       command: KernelJsonObject,
       explicitEnv?: KernelEnv,
     ) => Promise<StepMethodResult>;
+    readonly bindPeer: (peerId: string, session: SessionId) => Promise<PeerBindingsMap>;
     readonly updatePendingRequest: (
       requestId: string,
       update: PendingRequestUpdate,
@@ -101,21 +110,23 @@ function normalizeConfig(input: {
   readonly allowLocalVerify?: boolean;
   readonly autoDispatchAgents?: boolean;
   readonly doctrineText?: string | null;
+  readonly profileModels?: ProfileModelMap;
 }): RunConfig {
   return {
     verifyMachine: input.verifyMachine ?? null,
     allowLocalVerify: input.allowLocalVerify ?? false,
     autoDispatchAgents: input.autoDispatchAgents ?? false,
     doctrineText: input.doctrineText ?? null,
+    profileModels: input.profileModels === undefined ? {} : structuredClone(input.profileModels),
   };
 }
 
-function toWasmCompactionAction(action: CompactionActionInput): KernelJsonObject {
+function toWasmCompactionAction(action: CompactionActionInput, tick: number): KernelJsonObject {
   if (action.action === "checkpoint_and_rotate") {
     return {
       action: "checkpoint_and_rotate",
       replacement_agent_id: action.replacementAgentId,
-      note_ref: action.noteRef ?? `checkpoint:${Date.now()}`,
+      note_ref: action.noteRef ?? `checkpoint:${tick}`,
       board_id: action.boardId ?? null,
     };
   }
@@ -140,7 +151,8 @@ function appendCheckpointRecord(
   }
   const { agentId, action, notes } = checkpoint;
   const bootstrap = extractCompactionBootstrap(
-    transition.stateObject,
+    transition.doctrineRev,
+    transition.summary,
     agentId,
     action,
     config.doctrineText,
@@ -166,6 +178,14 @@ function appendCheckpointRecord(
   ];
 }
 
+function callerAgentSession(ctx: Ctx<PiRoamPrincipal>): SessionId | undefined {
+  if (ctx.principal === undefined) {
+    return undefined;
+  }
+  const caller = callerOfPrincipal(ctx.principal);
+  return caller.kind === "agent" ? caller.session : undefined;
+}
+
 /** Serves the `igouss.arbiter.run` thing kind on the server facet. */
 export function serveArbiterRun(
   host: FacetHost<PiRoamPrincipal>,
@@ -187,12 +207,31 @@ export function serveArbiterRun(
         }
       };
 
+      const bindPeerSessionInternal = (
+        peerId: string,
+        session: SessionId | null,
+        ctx: Ctx<PiRoamPrincipal>,
+      ): Promise<PeerBindingsMap> =>
+        kernelHost.enqueueRun(thing, () =>
+          store.setPeerBinding({ run: thing, peerId, session }, ctx),
+        );
+
+      const autoBindCallerIfAgent = async (
+        peerId: string,
+        ctx: Ctx<PiRoamPrincipal>,
+      ): Promise<void> => {
+        const session = callerAgentSession(ctx);
+        if (session !== undefined && peerId.length > 0) {
+          await bindPeerSessionInternal(peerId, session, ctx);
+        }
+      };
+
       const executeCommittedStep = async (
-        command: KernelJsonObject,
+        commandOrBuilder: KernelJsonObject | ((tick: number) => KernelJsonObject),
         explicitEnv: KernelEnv | undefined,
         ctx: Ctx<PiRoamPrincipal>,
         options: {
-          readonly skipDispatch?: boolean;
+          readonly dispatchDepth?: number;
           readonly checkpoint?: {
             readonly agentId: string;
             readonly action: CompactionActionInput;
@@ -201,9 +240,10 @@ export function serveArbiterRun(
         } = {},
       ): Promise<{
         readonly result: StepMethodResult;
-        readonly stateObject: KernelJsonObject;
+        readonly doctrineRev: number;
         readonly config: RunConfig;
       }> => {
+        const dispatchDepth = options.dispatchDepth ?? 0;
         const outcome = await kernelHost.enqueueRun(thing, async () => {
           const currentState = await store.kernelState.get(thing, ctx);
           const currentLog = await store.commandLog.get(thing, ctx);
@@ -213,7 +253,9 @@ export function serveArbiterRun(
             throw new Error(`arbiter: run ${thing} store state is not initialized`);
           }
 
-          const env = resolveNextEnv(currentState.stateJson, currentLog, explicitEnv);
+          const env = resolveNextEnv(currentProj.clock, currentLog, explicitEnv);
+          const command =
+            typeof commandOrBuilder === "function" ? commandOrBuilder(env.now) : commandOrBuilder;
           const transition = await kernelHost.step(currentState.stateJson, command, env);
           const pendingUpdate = updatePendingRequests(
             currentPending.items,
@@ -252,6 +294,7 @@ export function serveArbiterRun(
               currentProj.config,
               env.now,
             ),
+            peerBindings: currentProj.peerBindings,
             config: currentProj.config,
             lastProblem: null,
           };
@@ -269,24 +312,35 @@ export function serveArbiterRun(
 
           return {
             result: toStepMethodResult(env, transition),
-            stateObject: transition.stateObject,
+            doctrineRev: transition.doctrineRev,
+            summary: transition.summary,
+            peerBindings: currentProj.peerBindings,
             added: pendingUpdate.added,
             config: currentProj.config,
           };
         });
 
-        if (dispatcher !== undefined && !options.skipDispatch && outcome.added.length > 0) {
+        if (
+          dispatcher !== undefined &&
+          dispatchDepth < MAX_DISPATCH_DEPTH &&
+          outcome.added.length > 0
+        ) {
           await dispatcher.dispatchAdded({
             run: thing,
             workspace,
             added: outcome.added,
             config: outcome.config,
+            summary: outcome.summary,
+            peerBindings: outcome.peerBindings,
             self,
             ctx,
             executeKernelStep: async (cmd, env) => {
-              const nested = await executeCommittedStep(cmd, env, ctx, { skipDispatch: true });
+              const nested = await executeCommittedStep(cmd, env, ctx, {
+                dispatchDepth: dispatchDepth + 1,
+              });
               return nested.result;
             },
+            bindPeer: (peerId, session) => bindPeerSessionInternal(peerId, session, ctx),
             updatePendingRequest: (requestId, update) =>
               kernelHost.enqueueRun(thing, async () => {
                 const latest = (await store.pendingRequests.get(thing, ctx)) ?? { items: [] };
@@ -309,7 +363,7 @@ export function serveArbiterRun(
 
         return {
           result: outcome.result,
-          stateObject: outcome.stateObject,
+          doctrineRev: outcome.doctrineRev,
           config: outcome.config,
         };
       };
@@ -331,6 +385,7 @@ export function serveArbiterRun(
         summary: () => self.derive([projection], ([p]) => p.summary),
         pendingRequests: () => self.derive([pendingRequests], ([p]) => p.items),
         checkpoints: () => self.derive([projection], ([p]) => p.checkpoints),
+        peerBindings: () => self.derive([projection], ([p]) => p.peerBindings),
         config: () => self.derive([projection], ([p]) => p.config),
         lastProblem: () => self.derive([projection], ([p]) => p.lastProblem),
 
@@ -338,10 +393,11 @@ export function serveArbiterRun(
           const parsed = parseCommandInput(command);
           const currentState = await store.kernelState.get(thing, ctx);
           const currentLog = await store.commandLog.get(thing, ctx);
-          if (currentState === undefined || currentLog === undefined) {
+          const currentProj = await store.projection.get(thing, ctx);
+          if (currentState === undefined || currentLog === undefined || currentProj === undefined) {
             throw new Error(`arbiter: run ${thing} store state is not initialized`);
           }
-          const env = resolveNextEnv(currentState.stateJson, currentLog, explicitEnv);
+          const env = resolveNextEnv(currentProj.clock, currentLog, explicitEnv);
           const transition = await kernelHost.decide(currentState.stateJson, parsed, env);
           return toStepMethodResult(env, transition);
         },
@@ -364,8 +420,15 @@ export function serveArbiterRun(
             ctx,
           ),
 
-        claimWork: ({ nodeId, agentId, lockScopes, ttlTicks, reason, env: explicitEnv }, ctx) =>
-          runStep(
+        polishWorkGraph: ({ env: explicitEnv }, ctx) =>
+          runStep({ cmd: "mark_work_graph_polished" }, explicitEnv, ctx),
+
+        claimWork: async (
+          { nodeId, agentId, lockScopes, ttlTicks, reason, env: explicitEnv },
+          ctx,
+        ) => {
+          await autoBindCallerIfAgent(agentId, ctx);
+          return runStep(
             {
               cmd: "claim_work",
               node_id: nodeId,
@@ -376,7 +439,21 @@ export function serveArbiterRun(
             },
             explicitEnv,
             ctx,
-          ),
+          );
+        },
+
+        completeWorkNode: async ({ nodeId, agentId, env: explicitEnv }, ctx) => {
+          await autoBindCallerIfAgent(agentId, ctx);
+          return runStep(
+            {
+              cmd: "complete_work_node",
+              node_id: nodeId,
+              agent_id: agentId,
+            },
+            explicitEnv,
+            ctx,
+          );
+        },
 
         complete: ({ jobId, outcome, env: explicitEnv }, ctx) =>
           runStep(
@@ -397,20 +474,73 @@ export function serveArbiterRun(
             ctx,
           ),
 
-        boardPost: (
-          { boardId, entryId, author, topic, mentions, ritualTag, bodyRef, env: explicitEnv },
+        boardPost: async (
+          {
+            boardId,
+            entryId,
+            author,
+            topic,
+            signalKind,
+            mentions,
+            ritualTag,
+            bodyRef,
+            env: explicitEnv,
+          },
           ctx,
-        ) =>
-          runStep(
+        ) => {
+          await autoBindCallerIfAgent(author, ctx);
+          return runStep(
             {
               cmd: "board_post",
               board_id: boardId,
               entry_id: entryId,
               author,
               topic,
+              ...(signalKind === undefined || signalKind === null
+                ? {}
+                : { signal_kind: signalKind }),
               mentions: mentions ?? [],
               ritual_tag: ritualTag ?? null,
               body_ref: bodyRef,
+            },
+            explicitEnv,
+            ctx,
+          );
+        },
+
+        boardSubscribe: async ({ boardId, subscriber, topics, env: explicitEnv }, ctx) => {
+          await autoBindCallerIfAgent(subscriber, ctx);
+          return runStep(
+            {
+              cmd: "board_subscribe",
+              board_id: boardId,
+              subscriber_id: subscriber,
+              topics,
+            },
+            explicitEnv,
+            ctx,
+          );
+        },
+
+        boardUnsubscribe: ({ boardId, subscriber, topics, env: explicitEnv }, ctx) =>
+          runStep(
+            {
+              cmd: "board_unsubscribe",
+              board_id: boardId,
+              subscriber_id: subscriber,
+              topics: topics ?? [],
+            },
+            explicitEnv,
+            ctx,
+          ),
+
+        boardOpenTask: ({ boardId, taskId, title, env: explicitEnv }, ctx) =>
+          runStep(
+            {
+              cmd: "board_open_task",
+              board_id: boardId,
+              task_id: taskId,
+              title,
             },
             explicitEnv,
             ctx,
@@ -428,17 +558,48 @@ export function serveArbiterRun(
             ctx,
           ),
 
+        bindPeerSession: ({ peerId, session }, ctx) =>
+          bindPeerSessionInternal(peerId, session, ctx),
+
+        confirmDoctrineReload: ({ agentId, doctrineRev, env: explicitEnv }, ctx) =>
+          runStep(
+            {
+              cmd: "confirm_doctrine_reload",
+              agent_id: agentId,
+              doctrine_rev: doctrineRev,
+            },
+            explicitEnv,
+            ctx,
+          ),
+
+        recordAdversarialReview: (
+          { itemId, reviewerId, reviewerLineage, verdict, notes, env: explicitEnv },
+          ctx,
+        ) =>
+          runStep(
+            {
+              cmd: "record_adversarial_review",
+              item_id: itemId,
+              reviewer_id: reviewerId,
+              reviewer_lineage: reviewerLineage,
+              verdict,
+              notes: notes ?? "",
+            },
+            explicitEnv,
+            ctx,
+          ),
+
         handleCompaction: async (
           { agentId, action, env: explicitEnv },
           ctx,
         ): Promise<HandleCompactionResult> => {
           const notes = action.checkpointNotes ?? "";
-          const { result, stateObject, config } = await executeCommittedStep(
-            {
+          const { result, doctrineRev, config } = await executeCommittedStep(
+            (tick) => ({
               cmd: "handle_compaction",
               agent_id: agentId,
-              action: toWasmCompactionAction(action),
-            },
+              action: toWasmCompactionAction(action, tick),
+            }),
             explicitEnv,
             ctx,
             {
@@ -446,7 +607,8 @@ export function serveArbiterRun(
             },
           );
           const bootstrap = extractCompactionBootstrap(
-            stateObject,
+            doctrineRev,
+            result.summary,
             agentId,
             action,
             config.doctrineText,
@@ -482,6 +644,10 @@ export function serveArbiterRun(
               changes.doctrineText === undefined
                 ? current.config.doctrineText
                 : changes.doctrineText,
+            profileModels:
+              changes.profileModels === undefined
+                ? current.config.profileModels
+                : structuredClone(changes.profileModels),
           };
           await store.setConfig({ run: thing, config: nextConfig }, ctx);
           return nextConfig;
@@ -513,6 +679,7 @@ export function serveArbiterRun(
                   stateDigest: initialized.stateDigest,
                   summary: initialized.summary,
                   checkpoints: [],
+                  peerBindings: {},
                   config: currentProj.config,
                   lastProblem: null,
                 },
@@ -565,6 +732,7 @@ export function serveArbiterRun(
             stateDigest: initialized.stateDigest,
             summary: initialized.summary,
             checkpoints: [],
+            peerBindings: {},
             config: normalizeConfig(input),
             lastProblem: null,
           },

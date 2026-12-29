@@ -1,4 +1,6 @@
 import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
+import { ARBITER_TOOL_SWITCHES, ArbiterTools, ArbiterToolsSwitches } from "./contract.ts";
 import { AdapterDispatcher, createPiRoamHostPorts, type HostPorts } from "./dispatcher.ts";
 import { type WasmBundleOptions, WasmKernelHost } from "./kernel.ts";
 import { type RunRequestDispatcher, serveArbiterRun } from "./run.ts";
@@ -23,6 +25,7 @@ export function createArbiterServerFacet(options: ArbiterServerOptions = {}) {
       });
     serveStore(host);
     serveArbiterRun(host, kernelHost, dispatcher);
+    serveToolSwitches(host, ArbiterTools, ARBITER_TOOL_SWITCHES, ArbiterToolsSwitches);
   });
 }
 
