@@ -1,8 +1,13 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { pluginFile } from "@earendil-works/chord/plugins";
+import { resolve } from "node:path";
 import { invalid } from "@earendil-works/pi-roam/v1";
+import { KeyedQueue } from "@igouss/pi-roam-kit/server/async";
+import {
+  type WasmBundleOptions as KitWasmBundleOptions,
+  loadWasmSource,
+  resolveWasmBundle as resolveKitWasmBundle,
+  WasmLinearMemoryBridge,
+} from "@igouss/pi-roam-kit/server/wasm";
 import type {
   BoardEntryView,
   BoardSignalKind,
@@ -26,10 +31,8 @@ import type {
 import { messages } from "./messages.ts";
 
 /** Options for resolving the `arbiter-wasm` bundle without checking `.wasm` into git (`req:plugin.nix_wasm_injection`). */
-export interface WasmBundleOptions {
-  readonly wasmBytes?: BufferSource | WebAssembly.Module;
-  readonly wasmPath?: string;
-  readonly wasmDir?: string;
+export interface WasmBundleOptions extends KitWasmBundleOptions {
+  readonly bindingsPath?: string;
 }
 
 interface RawValidationEnvelope {
@@ -222,20 +225,9 @@ const GOVERNANCE_COMMANDS = new Set([
   "record_habit_evaluation",
 ]);
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true });
-
-function defaultPluginWasmPath(): string {
-  try {
-    return pluginFile("wasm/arbiter_wasm.wasm");
-  } catch {
-    return resolve("wasm", "arbiter_wasm.wasm");
-  }
-}
-
 /**
- * Vendored zero-dependency linear-memory C ABI marshaler for `arbiter_wasm.wasm`,
- * matching `igouss/arbiter/bindings/ts/arbiter.mjs` verbatim with zero domain logic.
+ * Thin linear-memory C ABI marshaler for `arbiter_wasm.wasm`,
+ * matching `igouss/arbiter/bindings/ts/arbiter.mjs` with zero domain logic.
  */
 async function instantiateArbiterAbi(
   source: BufferSource | WebAssembly.Module,
@@ -245,72 +237,52 @@ async function instantiateArbiterAbi(
       ? await WebAssembly.instantiate(source, {})
       : (await WebAssembly.instantiate(source, {})).instance;
   const exports = instance.exports as ArbiterAbiExports;
-
-  const withInput = (text: string, fn: (ptr: number, len: number) => string): string => {
-    const bytes = encoder.encode(text);
-    const len = bytes.byteLength;
-    const ptr = exports.arbiter_alloc(len);
-    if (len > 0 && ptr === 0) {
-      throw new RangeError(`arbiter_alloc(${len}) returned null`);
-    }
-    if (len > 0) {
-      new Uint8Array(exports.memory.buffer, ptr, len).set(bytes);
-    }
-    try {
-      return fn(ptr, len);
-    } finally {
-      if (len > 0) {
-        exports.arbiter_dealloc(ptr, len);
-      }
-    }
-  };
-
-  const readPacked = (packed: bigint): string => {
-    const unsigned = BigInt.asUintN(64, packed);
-    const outPtr = Number(unsigned >> 32n);
-    const outLen = Number(unsigned & 0xffff_ffffn);
-    if (outLen === 0) {
-      return "";
-    }
-    if (outPtr === 0) {
-      throw new RangeError("arbiter WASM call returned null output buffer");
-    }
-    try {
-      return decoder.decode(new Uint8Array(exports.memory.buffer, outPtr, outLen));
-    } finally {
-      exports.arbiter_dealloc(outPtr, outLen);
-    }
-  };
+  const bridge = new WasmLinearMemoryBridge(
+    {
+      memory: exports.memory,
+      alloc: exports.arbiter_alloc,
+      dealloc: exports.arbiter_dealloc,
+    },
+    "arbiter",
+  );
 
   return {
     validateTopologyRaw: (topologyJson) =>
-      withInput(topologyJson, (ptr, len) =>
-        readPacked(exports.arbiter_validate_topology(ptr, len)),
+      bridge.withUtf8Input(topologyJson, (ptr, len) =>
+        bridge.readPackedU64(exports.arbiter_validate_topology(ptr, len)),
       ),
     initialStateRaw: (topologyJson) =>
-      withInput(topologyJson, (ptr, len) => readPacked(exports.arbiter_initial_state(ptr, len))),
+      bridge.withUtf8Input(topologyJson, (ptr, len) =>
+        bridge.readPackedU64(exports.arbiter_initial_state(ptr, len)),
+      ),
     decideRaw: (stateJson, commandJson, envJson) =>
-      withInput(stateJson, (sPtr, sLen) =>
-        withInput(commandJson, (cPtr, cLen) =>
-          withInput(envJson, (ePtr, eLen) =>
-            readPacked(exports.arbiter_decide(sPtr, sLen, cPtr, cLen, ePtr, eLen)),
+      bridge.withUtf8Input(stateJson, (sPtr, sLen) =>
+        bridge.withUtf8Input(commandJson, (cPtr, cLen) =>
+          bridge.withUtf8Input(envJson, (ePtr, eLen) =>
+            bridge.readPackedU64(exports.arbiter_decide(sPtr, sLen, cPtr, cLen, ePtr, eLen)),
           ),
         ),
       ),
     stepRaw: (stateJson, commandJson, envJson) =>
-      withInput(stateJson, (sPtr, sLen) =>
-        withInput(commandJson, (cPtr, cLen) =>
-          withInput(envJson, (ePtr, eLen) =>
-            readPacked(exports.arbiter_step(sPtr, sLen, cPtr, cLen, ePtr, eLen)),
+      bridge.withUtf8Input(stateJson, (sPtr, sLen) =>
+        bridge.withUtf8Input(commandJson, (cPtr, cLen) =>
+          bridge.withUtf8Input(envJson, (ePtr, eLen) =>
+            bridge.readPackedU64(exports.arbiter_step(sPtr, sLen, cPtr, cLen, ePtr, eLen)),
           ),
         ),
       ),
     snapshotSummaryRaw: (stateJson) =>
-      withInput(stateJson, (ptr, len) => readPacked(exports.arbiter_snapshot_summary(ptr, len))),
+      bridge.withUtf8Input(stateJson, (ptr, len) =>
+        bridge.readPackedU64(exports.arbiter_snapshot_summary(ptr, len)),
+      ),
     orientationRaw: (stateJson) =>
-      withInput(stateJson, (ptr, len) => readPacked(exports.arbiter_orientation(ptr, len))),
+      bridge.withUtf8Input(stateJson, (ptr, len) =>
+        bridge.readPackedU64(exports.arbiter_orientation(ptr, len)),
+      ),
     stateDigestRaw: (stateJson) =>
-      withInput(stateJson, (ptr, len) => readPacked(exports.arbiter_state_digest(ptr, len))),
+      bridge.withUtf8Input(stateJson, (ptr, len) =>
+        bridge.readPackedU64(exports.arbiter_state_digest(ptr, len)),
+      ),
   };
 }
 
@@ -319,54 +291,35 @@ export function resolveWasmBundle(options: WasmBundleOptions = {}): {
   readonly wasmPath: string | undefined;
   readonly wasmBytes: BufferSource | WebAssembly.Module | undefined;
 } {
-  if (options.wasmBytes !== undefined) {
-    return { wasmPath: undefined, wasmBytes: options.wasmBytes };
+  const resolved = resolveKitWasmBundle({
+    filename: "arbiter_wasm.wasm",
+    envPrefix: "ARBITER_WASM",
+    options,
+  });
+  if (resolved.wasmPath !== undefined && !existsSync(resolved.wasmPath)) {
+    const siblingDevWasm = resolve(
+      "..",
+      "arbiter",
+      "target",
+      "wasm32-unknown-unknown",
+      "release",
+      "arbiter_wasm.wasm",
+    );
+    if (existsSync(siblingDevWasm)) {
+      return { wasmPath: siblingDevWasm, wasmBytes: undefined };
+    }
   }
-  if (options.wasmDir !== undefined && options.wasmDir.length > 0) {
-    return { wasmPath: join(options.wasmDir, "arbiter_wasm.wasm"), wasmBytes: undefined };
-  }
-  if (options.wasmPath !== undefined && options.wasmPath.length > 0) {
-    return { wasmPath: options.wasmPath, wasmBytes: undefined };
-  }
-  const envDir = process.env.ARBITER_WASM_DIR;
-  if (envDir !== undefined && envDir.length > 0) {
-    return { wasmPath: join(envDir, "arbiter_wasm.wasm"), wasmBytes: undefined };
-  }
-  const envPath = process.env.ARBITER_WASM_PATH;
-  if (envPath !== undefined && envPath.length > 0) {
-    return { wasmPath: envPath, wasmBytes: undefined };
-  }
-  const bundled = defaultPluginWasmPath();
-  if (existsSync(bundled)) {
-    return { wasmPath: bundled, wasmBytes: undefined };
-  }
-  const siblingDevWasm = resolve(
-    "..",
-    "arbiter",
-    "target",
-    "wasm32-unknown-unknown",
-    "release",
-    "arbiter_wasm.wasm",
-  );
-  if (existsSync(siblingDevWasm)) {
-    return { wasmPath: siblingDevWasm, wasmBytes: undefined };
-  }
-  return { wasmPath: bundled, wasmBytes: undefined };
+  return resolved;
 }
 
 async function loadKernelBinding(options: WasmBundleOptions): Promise<ArbiterKernelBinding> {
-  const resolved = resolveWasmBundle(options);
-  let source = resolved.wasmBytes;
-  if (source === undefined) {
-    if (resolved.wasmPath === undefined || !existsSync(resolved.wasmPath)) {
-      throw new Error(
-        `arbiter: arbiter_wasm.wasm not found (checked ${resolved.wasmPath ?? "unspecified"}). ` +
-          "Set ARBITER_WASM_DIR / ARBITER_WASM_PATH or populate ./wasm/ via devboxPkgs.arbiter-wasm.",
-      );
-    }
-    const raw = await readFile(resolved.wasmPath);
-    source = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
-  }
+  const source = await loadWasmSource({
+    filename: "arbiter_wasm.wasm",
+    envPrefix: "ARBITER_WASM",
+    options,
+    installHint:
+      "Set ARBITER_WASM_DIR / ARBITER_WASM_PATH or populate ./wasm/ via devboxPkgs.arbiter-wasm.",
+  });
   return instantiateArbiterAbi(source);
 }
 
@@ -750,7 +703,7 @@ function extractJsonField(envelopeRaw: string, key: string): string | undefined 
 /** Server-side singleton host wrapping `arbiter_wasm.wasm` with per-`runId` FIFO serialization. */
 export class WasmKernelHost {
   readonly #options: WasmBundleOptions;
-  readonly #queues = new Map<string, Promise<unknown>>();
+  readonly #queues = new KeyedQueue();
   #bindingPromise: Promise<ArbiterKernelBinding> | undefined;
 
   constructor(options: WasmBundleOptions = {}) {
@@ -759,19 +712,7 @@ export class WasmKernelHost {
 
   /** Serializes async read -> WASM step -> write operations per `runId` (`inv:plugin.serialized_mutations_per_run`). */
   enqueueRun<T>(runId: string, task: () => Promise<T>): Promise<T> {
-    const previous = this.#queues.get(runId) ?? Promise.resolve();
-    const run = previous.then(task, task);
-    const tail = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.#queues.set(runId, tail);
-    tail.finally(() => {
-      if (this.#queues.get(runId) === tail) {
-        this.#queues.delete(runId);
-      }
-    });
-    return run;
+    return this.#queues.enqueue(runId, task);
   }
 
   #binding(): Promise<ArbiterKernelBinding> {

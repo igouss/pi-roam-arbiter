@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { agentTool, BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-roam/v1";
@@ -20,10 +20,11 @@ import {
   KindTools,
   ThingHarnessParts,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { stagePlugin } from "@igouss/pi-roam-kit/testing";
 import { ARBITER_TOOL_SWITCHES, ArbiterRun, type ArbiterRunId, ArbiterTools } from "../contract.ts";
-import { stagePlugin } from "./stage-plugin.ts";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(TEST_DIR, "..");
 const TEST_BY = { kind: "plugin" as const, plugin: ids.plugin("test.rbac") };
 
 function topologyWithBoardJson(): string {
@@ -49,7 +50,11 @@ function topologyWithBoardJson(): string {
 
 describe("slice:agent-tools-and-rbac", () => {
   it("enforces inspect/operate/govern RBAC separation for people and session agents including all governed raw step commands", async () => {
-    const staged = await stagePlugin();
+    const staged = await stagePlugin({
+      root: REPO_ROOT,
+      prefix: "pi-roam-arbiter-",
+      extraDirs: ["wasm"],
+    });
     const server = await testServer({ plugins: [staged.dir] }, ctx);
     try {
       const owner = await machineOwner(server, ctx);
@@ -274,7 +279,11 @@ describe("slice:agent-tools-and-rbac", () => {
   });
 
   it("registers switched ArbiterTools on worker facet, supports V2 board subscriptions and deterministic compaction bootstrap, and enforces per-place switches", async () => {
-    const staged = await stagePlugin();
+    const staged = await stagePlugin({
+      root: REPO_ROOT,
+      prefix: "pi-roam-arbiter-",
+      extraDirs: ["wasm"],
+    });
     let server = await testServer({ plugins: [staged.dir, TEST_MODEL_PROVIDER] }, ctx);
     let harness: Awaited<ReturnType<typeof testHarness>> | undefined;
     try {

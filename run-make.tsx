@@ -3,7 +3,6 @@ import {
   Field,
   SegmentedControl,
   Stack,
-  Switch,
   Text,
   TextArea,
 } from "@earendil-works/elanor-react";
@@ -15,6 +14,7 @@ import {
   useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
+import { SwitchRow } from "@igouss/pi-roam-kit/web";
 import { useState } from "react";
 import type { ArbiterRunInput } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -188,28 +188,20 @@ export function RunMake({ onState, blocked, prefill, workspace }: MakeProps<Arbi
           ))}
         </SegmentedControl.Root>
       </Field.Root>
-      <Stack align="center" direction="row" gap="small">
-        <Switch.Root
-          aria-label={t("allowLocalVerifyLabel")}
-          checked={allowLocalVerify}
-          disabled={blocked}
-          onCheckedChange={setAllowLocalVerify}
-        >
-          <Switch.Thumb />
-        </Switch.Root>
-        <Text>{t("allowLocalVerifyLabel")}</Text>
-      </Stack>
-      <Stack align="center" direction="row" gap="small">
-        <Switch.Root
-          aria-label={t("autoDispatchAgentsLabel")}
-          checked={autoDispatchAgents}
-          disabled={blocked}
-          onCheckedChange={setAutoDispatchAgents}
-        >
-          <Switch.Thumb />
-        </Switch.Root>
-        <Text>{t("autoDispatchAgentsLabel")}</Text>
-      </Stack>
+      <SwitchRow
+        checked={allowLocalVerify}
+        disabled={blocked}
+        gap="small"
+        label={t("allowLocalVerifyLabel")}
+        onCheckedChange={setAllowLocalVerify}
+      />
+      <SwitchRow
+        checked={autoDispatchAgents}
+        disabled={blocked}
+        gap="small"
+        label={t("autoDispatchAgentsLabel")}
+        onCheckedChange={setAutoDispatchAgents}
+      />
       <Field.Root>
         <Field.Label>{t("doctrineTextLabel")}</Field.Label>
         <TextArea

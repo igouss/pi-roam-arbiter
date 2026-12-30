@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
@@ -11,15 +11,16 @@ import {
   testHarness,
   testServer,
 } from "@earendil-works/pi-roam/v1/testing";
+import { stagePlugin } from "@igouss/pi-roam-kit/testing";
 import { ArbiterRun, type ArbiterRunId, type RunSummary } from "../contract.ts";
 import {
   findSiblingLockConflict,
   formatLiveArbiterInstructions,
   type ObservedArbiterRun,
 } from "../worker-governance.ts";
-import { stagePlugin } from "./stage-plugin.ts";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(TEST_DIR, "..");
 const MINIMAL_TOPOLOGY_JSON = readFileSync(
   join(TEST_DIR, "fixtures", "minimal-topology.json"),
   "utf8",
@@ -126,7 +127,11 @@ describe("native Pi Roam harness governance", () => {
   });
 
   it("registers ArbiterLockOverride and injects live thingHarness orientation in worker", async () => {
-    const staged = await stagePlugin();
+    const staged = await stagePlugin({
+      root: REPO_ROOT,
+      prefix: "pi-roam-arbiter-",
+      extraDirs: ["wasm"],
+    });
     let server: Awaited<ReturnType<typeof testServer>> | undefined;
     let harness: Awaited<ReturnType<typeof testHarness>> | undefined;
     try {
