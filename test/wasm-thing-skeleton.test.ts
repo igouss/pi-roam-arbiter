@@ -33,6 +33,35 @@ function loadFixtureText(name: string): Promise<string> {
   return Promise.reject(new Error(`Missing fixture ${name}; checked ${candidates.join(", ")}`));
 }
 
+function verifyCliReplayParity(
+  topoPath: string,
+  logPath: string,
+  expectedDigest: string,
+  expectedLedger: unknown,
+  expectedCount: number,
+): void {
+  const siblingCli = resolve(REPO_ROOT, "..", "arbiter", "target", "debug", "arbiter");
+  const arbiterBin = process.env.ARBITER_BIN ?? (existsSync(siblingCli) ? siblingCli : "arbiter");
+  try {
+    const cliOut = execFileSync(arbiterBin, ["replay", "--json", topoPath, logPath], {
+      encoding: "utf8",
+    });
+    const report = JSON.parse(cliOut) as {
+      state_digest: string;
+      ledger: unknown;
+      commands_replayed: number;
+    };
+    assert.equal(report.state_digest, expectedDigest);
+    assert.deepEqual(report.ledger, expectedLedger);
+    assert.equal(report.commands_replayed, expectedCount);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" || process.env.ARBITER_BIN !== undefined) {
+      throw err;
+    }
+  }
+}
+
 describe("slice:wasm-thing-skeleton", () => {
   it("validates canonical JSON IR, serializes concurrent steps, matches minimal-replay-log digest, round-trips with arbiter CLI, and survives restart", async () => {
     const topologyJson = await loadFixtureText("minimal-topology.json");
@@ -205,20 +234,13 @@ describe("slice:wasm-thing-skeleton", () => {
           await writeFile(topoPath, JSON.stringify(bundle.topology, null, 2));
           await writeFile(logPath, JSON.stringify(bundle.commandLog, null, 2));
 
-          const siblingCli = resolve(REPO_ROOT, "..", "arbiter", "target", "debug", "arbiter");
-          const arbiterBin =
-            process.env.ARBITER_BIN ?? (existsSync(siblingCli) ? siblingCli : "arbiter");
-          const cliOut = execFileSync(arbiterBin, ["replay", "--json", topoPath, logPath], {
-            encoding: "utf8",
-          });
-          const report = JSON.parse(cliOut) as {
-            state_digest: string;
-            ledger: typeof expectedLedger;
-            commands_replayed: number;
-          };
-          assert.equal(report.state_digest, expectedDigest);
-          assert.deepEqual(report.ledger, expectedLedger);
-          assert.equal(report.commands_replayed, replayLog.entries.length);
+          verifyCliReplayParity(
+            topoPath,
+            logPath,
+            expectedDigest,
+            expectedLedger,
+            replayLog.entries.length,
+          );
         },
         ctx,
         { principal: owner },

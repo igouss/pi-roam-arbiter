@@ -25,6 +25,5 @@ jobs:
           cache: "npm"
       - run: npm ci --ignore-scripts
       - run: npm run check
-      # `npm test` requires ARBITER_WASM_PATH built from the private `igouss/arbiter` repository;
-      # runtime tests are verified locally and via Nix checks.
+      - run: npm test
       - uses: igouss/arch-check@v0.6.0
