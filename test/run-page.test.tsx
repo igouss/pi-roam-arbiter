@@ -4,6 +4,7 @@ import { BACKGROUND_CONTEXT as ctx, withTicks } from "@earendil-works/pi-roam/v1
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { Settings, type ViewRoute } from "@earendil-works/pi-roam/v1/web";
+import { assertNoPageErrors } from "@igouss/pi-roam-kit/testing/page";
 import { ArbiterRun, ArbiterRunView } from "../contract.ts";
 import { RunMake } from "../run-make.tsx";
 import { ArbiterSessionChip, ArbiterSwarmSideView } from "../run-shell.tsx";
@@ -106,7 +107,7 @@ it("validates canonical JSON IR syntax in RunMake and emits ready state on minim
   await page.user.click(loadBtn);
   await page.loaded();
   assert.equal(observed.at(-1), "ready");
-  assert.equal(page.errors.length, 0, `unexpected errors: ${JSON.stringify(page.errors)}`);
+  assertNoPageErrors(page);
 });
 
 it("renders native ArbiterRun status view with zero iframes and exports replay bundle", async () => {
@@ -192,7 +193,7 @@ it("renders native ArbiterRun status view with zero iframes and exports replay b
   const exportedText = exportEl.textContent ?? "";
   assert.ok(exportedText.includes(expectedDigest), "expected exported bundle to carry stateDigest");
   assert.ok(exportedText.includes("commandLog"), "expected exported bundle to carry commandLog");
-  assert.equal(page.errors.length, 0, `unexpected errors: ${JSON.stringify(page.errors)}`);
+  assertNoPageErrors(page);
 });
 
 it("renders native ArbiterRun Settings face and persists dispatch policy updates", async () => {

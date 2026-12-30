@@ -20,13 +20,16 @@
   "scripts": {
     "format": "biome check --write .",
     "lint": "biome check --error-on-warnings --diagnostic-level=info .",
-    "typecheck": "tsc --noEmit -p . && node -e 'const {execFileSync}=require(\"node:child_process\");const n=execFileSync(\"tsc\",[\"--listFilesOnly\",\"-p\",\".\"],{encoding:\"utf8\"}).split(/\\r?\\n/).filter(f=>f.startsWith(process.cwd()+\"/\")&&!f.includes(\"/node_modules/\")).length;if(n===0)throw new Error(\"tsc checked 0 project files\");'",
-    "check:plugin": "node -e 'const {execFileSync}=require(\"node:child_process\");const out=execFileSync(\"pi-roam\",[\"plugin\",\"check\",\".\",\"--json\"],{encoding:\"utf8\"});const findings=JSON.parse(out);if(findings.length>0){console.error(out);process.exit(1);}'",
+    "typecheck": "pi-plugin-typecheck",
+    "check:plugin": "pi-plugin-check",
     "check": "npm run typecheck && npm run lint && npm run check:plugin",
     "test:server": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=60000 test/*.test.ts",
-    "test:page": "node --disable-warning=ExperimentalWarning test/run-page-tests.ts",
+    "test:page": "pi-plugin-test-pages --prefix pi-roam-arbiter-page- --wasm-env ARBITER_WASM",
     "test:hotswap": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=240000 test/hotswap/*.test.ts",
     "test": "npm run test:server && npm run test:page"
+  },
+  "dependencies": {
+    "@igouss/pi-roam-kit": "github:igouss/pi-roam-kit#v0.1.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

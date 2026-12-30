@@ -8,13 +8,13 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, withTicks } from "@earendil-works/pi-roam/v1";
 import { owner as machineOwner, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { stagePlugin } from "@igouss/pi-roam-kit/testing";
 import {
   ArbiterRun,
   type CommandLogSchema,
   type KernelJsonObject,
   type StepMethodResult,
 } from "../contract.ts";
-import { stagePlugin } from "./stage-plugin.ts";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(TEST_DIR, "..");
@@ -39,7 +39,11 @@ describe("slice:wasm-thing-skeleton", () => {
     const replayRaw = await loadFixtureText("minimal-replay-log.json");
     const replayLog = JSON.parse(replayRaw) as CommandLogSchema;
 
-    const staged = await stagePlugin();
+    const staged = await stagePlugin({
+      root: REPO_ROOT,
+      prefix: "pi-roam-arbiter-",
+      extraDirs: ["wasm"],
+    });
     let server = await testServer({ plugins: [staged.dir] }, ctx);
     const tempDir = await mkdtemp(join(tmpdir(), "arbiter-replay-verify-"));
     try {
