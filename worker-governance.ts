@@ -215,7 +215,7 @@ async function withdrawRequest(
       await (await ctx.get(SessionRequestWrites, { session })).withdraw({ request }, ctx);
     }, context);
   } catch {
-    // Only the open card stays if withdrawal fails; the tool decision stays enforced.
+    return;
   }
 }
 

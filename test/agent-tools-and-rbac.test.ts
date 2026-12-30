@@ -84,7 +84,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: owner },
       );
 
-      // Viewer can inspect (decide/exportReplay), never operate or govern.
       await server.host.root(
         async (viewerCtx) => {
           const baseRef = await viewerCtx.get(ArbiterRun.contract, {
@@ -105,7 +104,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: viewerPerson },
       );
 
-      // Agent with editor role holds inspect + operate, NOT govern.
       const agentSession = ids.session("arbiter-editor-agent");
       const agentPrincipal = { kind: "worker" as const, session: agentSession };
       await store.setRole(
@@ -133,7 +131,6 @@ describe("slice:agent-tools-and-rbac", () => {
             "editor agent must not hold govern",
           );
 
-          // Operational calls succeed and auto-bind agent-a -> agentSession.
           const claimed = await operateRef.claimWork(
             { nodeId: "wn:topology-and-channels", agentId: "agent-a", ttlTicks: 15 },
             agentCtx,
@@ -141,7 +138,6 @@ describe("slice:agent-tools-and-rbac", () => {
           assert.equal(claimed.status, "ok");
           assert.equal(operateRef.peerBindings.value["agent-a"], agentSession);
 
-          // Every governance command through raw step MUST be rejected with forbidden.
           await assert.rejects(
             () =>
               operateRef.step(
@@ -209,7 +205,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: agentPrincipal },
       );
 
-      // Verify none of the denied governance attempts entered commandLog.
       await server.host.root(
         async (ownerCtx) => {
           const ref = withTicks(
@@ -224,7 +219,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: owner },
       );
 
-      // Elevating agent to admin grants govern tick and unlocks setStage / polishWorkGraph / applyPatch.
       await store.setRole(
         {
           workspace: store.pi,
@@ -432,7 +426,6 @@ describe("slice:agent-tools-and-rbac", () => {
         "dead_end",
       );
 
-      // Omit noteRef to verify deterministic logical-tick `checkpoint:<tick>` (no Date.now()).
       const rotated = await callTool<{
         step: { status: string; env: { now: number } };
         bootstrap: {
@@ -487,7 +480,6 @@ describe("slice:agent-tools-and-rbac", () => {
       assert.ok(snap.summary.boardEntries >= 2);
       assert.equal(snap.peerBindings["agent-alpha"], harness.session);
 
-      // Flipping a multi-word tool switch (`claim_work`) off on ArbiterTools drops and refuses it.
       const owner = await machineOwner(server, ctx);
       const toolsThingId = heldSwitches.at(-1)?.thing;
       assert.ok(toolsThingId !== undefined);
@@ -508,7 +500,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: owner },
       );
 
-      // Wait for worker reference to observe the updated disabled list.
       const nearestRef = heldSwitches.at(-1)?.ref as {
         readonly disabled?: { readonly value: readonly string[] };
       };
@@ -540,8 +531,6 @@ describe("slice:agent-tools-and-rbac", () => {
         "switched-off multi-word tool must be omitted from offered tools",
       );
 
-      // Verify checkpoint records (including deterministic noteRef) survive server restart,
-      // and SessionRemoved purges peerBindings referencing a deleted session.
       const boundSession = harness.session;
       await harness.close(ctx);
       harness = undefined;
@@ -567,7 +556,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: restartedOwner },
       );
 
-      // Trigger SessionRemoved cleanup hooks and verify stale peerBindings are purged atomically.
       const removalHooks = (await server.host.registry(SessionRemoved, ctx)).value;
       assert.ok(removalHooks.length > 0, "expected SessionRemoved cleanup hook");
       await server.host.root(async (rootCtx) => {

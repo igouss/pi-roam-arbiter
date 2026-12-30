@@ -411,11 +411,7 @@ export function createPiRoamHostPorts(): HostPorts {
           rootCtx,
         );
         const session = made.workspace as unknown as SessionId;
-        try {
-          await setSessionInbox(session, "open", rootCtx);
-        } catch {
-          // Minimal test hosts without the built-in agent-to-agent plugin still spawn cleanly.
-        }
+        await setSessionInbox(session, "open", rootCtx).catch(() => undefined);
         const control = await rootCtx.get(SessionControl, { session });
         await control.send(
           {
@@ -483,7 +479,6 @@ export class AdapterDispatcher implements RunRequestDispatcher {
       case "run_agent":
         return this.#dispatchAgent(record, dctx);
       default:
-        // `reload_doctrine`, `mine_rituals`, and `synthesize_fast_op` remain pending for explicit review.
         return Promise.resolve();
     }
   }

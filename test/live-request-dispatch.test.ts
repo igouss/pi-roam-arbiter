@@ -354,7 +354,6 @@ describe("slice:live-request-dispatch", () => {
     try {
       const owner = await server.person("Owner");
 
-      // Transient failure (exitCode 75) retries when attempts remain.
       const retryRun = await server.thingIn(server.pi, "Transient Retry", {
         topologyJson: makeTopologyJson(2),
       });
@@ -369,7 +368,6 @@ describe("slice:live-request-dispatch", () => {
         assert.equal(ref.summary.value.channelDepths["ch:fast"], 1);
       });
 
-      // Permanent failure (exitCode 1) quarantines when max_retries is exhausted.
       const permRun = await server.thingIn(server.pi, "Permanent Quarantine", {
         topologyJson: makeTopologyJson(1),
       });
@@ -384,7 +382,6 @@ describe("slice:live-request-dispatch", () => {
         assert.equal(ref.pendingRequests.value.length, 0);
       });
 
-      // Thrown host transport exception keeps request pending with dispatchStatus=failed and lastError.
       const throwRun = await server.thingIn(server.pi, "Transport Error", {
         topologyJson: makeTopologyJson(2),
       });
@@ -401,7 +398,6 @@ describe("slice:live-request-dispatch", () => {
         assert.match(pending[0]?.lastError ?? "", /sandbox connection dropped/);
       });
 
-      // Unauthorized modifiedScopes triggers WASM lock_violation and settles as refused quarantine.
       const lockRun = await server.thingIn(server.pi, "Lock Violation", {
         topologyJson: makeTopologyJson(2),
       });
@@ -456,11 +452,9 @@ describe("slice:live-request-dispatch", () => {
         const ref = withTicks(rawRef, "govern");
         assert.ok(ref !== undefined, "expected govern tick");
 
-        // Bind logical peer IDs to live Pi Roam SessionIds.
         await ref.bindPeerSession({ peerId: "peer-alpha", session: PEER_ALPHA_SESSION }, callCtx);
         await ref.bindPeerSession({ peerId: "peer-beta", session: PEER_BETA_SESSION }, callCtx);
 
-        // Claim a work node so active sibling locks appear on spawned agents.
         await ref.claimWork(
           { nodeId: "wn:dispatch", agentId: "peer-alpha", ttlTicks: 30, reason: "editing" },
           callCtx,
@@ -495,7 +489,6 @@ describe("slice:live-request-dispatch", () => {
         );
         assert.equal(ref.pendingRequests.value.length, 0);
 
-        // Force-open the budget breaker: broad topic wake for peer-alpha is shed, direct @mention for peer-beta survives!
         mock.wakeCalls.length = 0;
         await ref.applyPatch(
           {
@@ -525,7 +518,6 @@ describe("slice:live-request-dispatch", () => {
         );
         assert.deepEqual(shedEntry?.shedSubscribers, ["peer-alpha"]);
 
-        // Re-close breaker so RunAgent can dispatch cleanly.
         await ref.applyPatch(
           {
             op: { patch: "set_breaker_override", pool_id: "main", action: "force_close" },
@@ -534,7 +526,6 @@ describe("slice:live-request-dispatch", () => {
           callCtx,
         );
 
-        // Default autoDispatchAgents: false keeps RunAgent pending with zero spawn calls.
         await ref.step(
           {
             command: {
@@ -555,8 +546,6 @@ describe("slice:live-request-dispatch", () => {
         const pullPending = ref.pendingRequests.value.find((r) => r.id === pullJobId);
         assert.equal(pullPending?.dispatchStatus, "pending");
 
-        // Opt-in autoDispatchAgents: true spawns with profileModels + xhigh effort + active locks,
-        // auto-binds `agent` -> SPAWNED_SESSION, and auto-subscribes `agent` to fail-fast topics.
         await ref.configure({ autoDispatchAgents: true }, callCtx);
         await ref.step(
           {

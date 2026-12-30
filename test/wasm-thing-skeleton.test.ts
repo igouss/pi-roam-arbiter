@@ -46,7 +46,6 @@ describe("slice:wasm-thing-skeleton", () => {
       const owner = await machineOwner(server, ctx);
       const store = await thingsStore(server.host, ctx);
 
-      // Invalid JSON syntax must be rejected by WASM parse_error.
       await assert.rejects(
         () =>
           server.host.root(
@@ -67,7 +66,6 @@ describe("slice:wasm-thing-skeleton", () => {
         /parse_error/,
       );
 
-      // Statically invalid topology (zero capacity channel) must be rejected by WASM validation.
       const invalidTopo = JSON.parse(topologyJson) as { channels: { capacity: number }[] };
       const firstChannel = invalidTopo.channels[0];
       assert.ok(firstChannel !== undefined);
@@ -92,7 +90,6 @@ describe("slice:wasm-thing-skeleton", () => {
         /zero_capacity_channel/,
       );
 
-      // Create a run dedicated to verifying concurrent serialization and monotonic ticks.
       const concurrentRunId = await server.host.root(
         (ownerCtx) =>
           store.make(
@@ -130,7 +127,6 @@ describe("slice:wasm-thing-skeleton", () => {
       );
       assert.deepEqual(concurrentTicks, [1, 2, 3, 4, 5, 6]);
 
-      // Create the replay-parity run and verify pure decide + full replay equivalence.
       const runId = await server.host.root(
         (ownerCtx) =>
           store.make(
@@ -224,7 +220,6 @@ describe("slice:wasm-thing-skeleton", () => {
         { principal: owner },
       );
 
-      // Verify persisted Chord documents survive a full server restart.
       server = await server.restart(ctx);
       const restartedOwner = await machineOwner(server, ctx);
       const restartedStore = await thingsStore(server.host, ctx);

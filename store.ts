@@ -414,7 +414,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
         runs,
         { map: ({ projection }) => projection as StoredProjection, reads: ["projection"] },
         {
-          // Key lookup on `run`.
           of: ({ run }: { readonly run: ArbiterRunId }) =>
             query(RunsTable).where((row) => eq(row.run, run)),
         },
@@ -426,7 +425,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
           reads: ["pendingRequests"],
         },
         {
-          // Key lookup on `run`.
           of: ({ run }: { readonly run: ArbiterRunId }) =>
             query(RunsTable).where((row) => eq(row.run, run)),
         },
@@ -435,7 +433,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
         peerBindings,
         { map: ({ peerId, session }) => ({ peerId, session }), reads: ["peerId", "session"] },
         {
-          // Key prefix on `run`.
           ofRun: ({ run }: { readonly run: ArbiterRunId }) =>
             query(PeerBindingsTable).where((row) => eq(row.run, run)),
         },
@@ -530,7 +527,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
         }, ctx),
       forgetSession: ({ session }, ctx) =>
         self.tx((tx) => {
-          // Uses index `by_session` to purge bindings across all runs when a session is deleted.
           tx.deleteWhere(peerBindings, (row) => eq(row.session, session));
           return Promise.resolve(null);
         }, ctx),

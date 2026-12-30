@@ -99,7 +99,6 @@ describe("native Pi Roam harness governance", () => {
     assert.ok(instructions.includes("OPEN_BREAKERS=[main]"));
     assert.ok(instructions.includes("src/auth (by peer-alpha)"));
 
-    // Sibling write/edit inside locked scope conflicts (relative, nested, and absolute paths).
     assert.equal(
       findSiblingLockConflict(ownSession, observed, "edit", { path: "src/auth/login.ts" })?.owner,
       "peer-alpha",
@@ -111,7 +110,6 @@ describe("native Pi Roam harness governance", () => {
       "src/auth",
     );
 
-    // Unrelated path and read-only tools do not conflict.
     assert.equal(
       findSiblingLockConflict(ownSession, observed, "edit", { path: "src/ui/button.tsx" }),
       undefined,
@@ -121,7 +119,6 @@ describe("native Pi Roam harness governance", () => {
       undefined,
     );
 
-    // Lock owner itself (via bound peerId) does NOT conflict with its own lock.
     assert.equal(
       findSiblingLockConflict(siblingSession, observed, "edit", { path: "src/auth/login.ts" }),
       undefined,
