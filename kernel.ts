@@ -5,8 +5,11 @@ import { pluginFile } from "@earendil-works/chord/plugins";
 import { invalid } from "@earendil-works/pi-roam/v1";
 import type {
   BoardEntryView,
+  BoardSignalKind,
+  BoardSubscriptionView,
   BudgetPoolView,
   ChannelDepthView,
+  ClaimedWorkNodeView,
   CommandLogSchema,
   CompactionActionInput,
   CompactionBootstrap,
@@ -27,7 +30,6 @@ export interface WasmBundleOptions {
   readonly wasmBytes?: BufferSource | WebAssembly.Module;
   readonly wasmPath?: string;
   readonly wasmDir?: string;
-  readonly bindingsPath?: string;
 }
 
 interface RawValidationEnvelope {
@@ -68,6 +70,67 @@ export type RawStepEnvelope =
       readonly rejection: KernelJsonObject;
     };
 
+interface RawStateProjection {
+  readonly polish: PolishStatus;
+  readonly locks: readonly {
+    readonly scope: string;
+    readonly owner: string;
+    readonly work_node_id: string | null;
+    readonly expires_at: number;
+    readonly reason: string;
+  }[];
+  readonly channels: readonly {
+    readonly id: string;
+    readonly from: string;
+    readonly to: string;
+    readonly item_kind: string;
+    readonly depth: number;
+    readonly capacity: number;
+  }[];
+  readonly budgets: readonly {
+    readonly id: string;
+    readonly spend_limit: number;
+    readonly burst_reserve: number;
+    readonly active_usage: number;
+    readonly reserved_inflight: number;
+    readonly breaker: "closed" | "open";
+    readonly cooldown_until: number | null;
+  }[];
+  readonly board_ids: readonly string[];
+  readonly recent_board_entries: readonly {
+    readonly board_id: string;
+    readonly entry_id: string;
+    readonly author: string;
+    readonly topic: string;
+    readonly signal_kind?: BoardSignalKind | null;
+    readonly mentions: readonly string[];
+    readonly ritual_tag: string | null;
+    readonly body_ref: string;
+    readonly posted_at: number;
+    readonly woken_subscribers: readonly string[];
+    readonly shed_subscribers?: readonly string[];
+  }[];
+  readonly board_subscriptions: readonly {
+    readonly board_id: string;
+    readonly subscriber_id: string;
+    readonly topics: readonly string[];
+  }[];
+  readonly promotion_candidates: readonly {
+    readonly pattern: string;
+    readonly verified_traces: number;
+    readonly ritual_hits: number;
+    readonly lifecycle_state: string;
+  }[];
+  readonly claimed_work_nodes: readonly {
+    readonly node_id: string;
+    readonly agent_id: string;
+    readonly lock_scope: string;
+    readonly test_obligations: readonly string[];
+    readonly context_digest: string;
+    readonly checkpoint_notes: readonly string[];
+  }[];
+}
+
 interface RawSnapshotEnvelope {
   readonly status: "ok" | "parse_error";
   readonly clock?: number;
@@ -80,6 +143,7 @@ interface RawSnapshotEnvelope {
   readonly promoted_habits?: number;
   readonly channel_depths?: Record<string, number>;
   readonly ledger?: LedgerCounts;
+  readonly projection?: RawStateProjection;
   readonly message?: string;
 }
 
@@ -113,6 +177,7 @@ interface ArbiterAbiExports extends WebAssembly.Exports {
     envLen: number,
   ) => bigint;
   readonly arbiter_snapshot_summary: (statePtr: number, stateLen: number) => bigint;
+  readonly arbiter_orientation: (statePtr: number, stateLen: number) => bigint;
   readonly arbiter_state_digest: (statePtr: number, stateLen: number) => bigint;
 }
 
@@ -122,6 +187,7 @@ interface ArbiterKernelBinding {
   decideRaw(stateJson: string, commandJson: string, envJson: string): string;
   stepRaw(stateJson: string, commandJson: string, envJson: string): string;
   snapshotSummaryRaw(stateJson: string): string;
+  orientationRaw(stateJson: string): string;
   stateDigestRaw(stateJson: string): string;
 }
 
@@ -140,7 +206,6 @@ export interface InitializedTopology {
 export interface EvaluatedTransition {
   readonly status: "ok" | "rejected";
   readonly stateJson: string;
-  readonly stateObject: KernelJsonObject;
   readonly output?: RawDecisionOutput;
   readonly rejection?: KernelJsonObject;
   readonly stage: ReasoningStage;
@@ -149,6 +214,13 @@ export interface EvaluatedTransition {
   readonly stateDigest: string;
   readonly summary: RunSummary;
 }
+
+const GOVERNANCE_COMMANDS = new Set([
+  "set_stage",
+  "apply_patch",
+  "mark_work_graph_polished",
+  "record_habit_evaluation",
+]);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -235,6 +307,8 @@ async function instantiateArbiterAbi(
       ),
     snapshotSummaryRaw: (stateJson) =>
       withInput(stateJson, (ptr, len) => readPacked(exports.arbiter_snapshot_summary(ptr, len))),
+    orientationRaw: (stateJson) =>
+      withInput(stateJson, (ptr, len) => readPacked(exports.arbiter_orientation(ptr, len))),
     stateDigestRaw: (stateJson) =>
       withInput(stateJson, (ptr, len) => readPacked(exports.arbiter_state_digest(ptr, len))),
   };
@@ -262,7 +336,22 @@ export function resolveWasmBundle(options: WasmBundleOptions = {}): {
   if (envPath !== undefined && envPath.length > 0) {
     return { wasmPath: envPath, wasmBytes: undefined };
   }
-  return { wasmPath: defaultPluginWasmPath(), wasmBytes: undefined };
+  const bundled = defaultPluginWasmPath();
+  if (existsSync(bundled)) {
+    return { wasmPath: bundled, wasmBytes: undefined };
+  }
+  const siblingDevWasm = resolve(
+    "..",
+    "arbiter",
+    "target",
+    "wasm32-unknown-unknown",
+    "release",
+    "arbiter_wasm.wasm",
+  );
+  if (existsSync(siblingDevWasm)) {
+    return { wasmPath: siblingDevWasm, wasmBytes: undefined };
+  }
+  return { wasmPath: bundled, wasmBytes: undefined };
 }
 
 async function loadKernelBinding(options: WasmBundleOptions): Promise<ArbiterKernelBinding> {
@@ -292,27 +381,10 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
-function asNullableString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
-
 function asNonNegInt(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(0, Math.trunc(value))
     : fallback;
-}
-
-function asStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item === "string") {
-      out.push(item);
-    }
-  }
-  return out;
 }
 
 /** Parses a raw command argument (object or JSON string) into a canonical command object. */
@@ -339,20 +411,18 @@ export function parseCommandInput(command: KernelJsonObject | string): KernelJso
 
 /** Checks whether a canonical command requires the `govern` RBAC tick (`req:plugin.rbac_tick_separation`). */
 export function isGovernanceCommand(command: Record<string, unknown>): boolean {
-  return command.cmd === "set_stage" || command.cmd === "apply_patch";
+  return typeof command.cmd === "string" && GOVERNANCE_COMMANDS.has(command.cmd);
 }
 
 /** Resolves the next monotonic logical clock tick matching `arbiter-cli`'s `mcp.rs`. */
 export function resolveNextEnv(
-  stateJson: string,
+  currentClock: number,
   commandLog: CommandLogSchema,
   explicitEnv?: KernelEnv,
 ): KernelEnv {
   if (explicitEnv !== undefined) {
     return { now: explicitEnv.now };
   }
-  const stateObj = asRecord(JSON.parse(stateJson));
-  const currentClock = asNonNegInt(stateObj.clock, 0);
   let maxLogged = 0;
   for (const entry of commandLog.entries) {
     if (entry.env.now > maxLogged) {
@@ -362,120 +432,88 @@ export function resolveNextEnv(
   return { now: Math.max(currentClock, maxLogged) + 1 };
 }
 
-function projectLocks(stateObj: Record<string, unknown>): LockLeaseView[] {
-  const locksMap = asRecord(stateObj.locks);
-  const out: LockLeaseView[] = [];
-  for (const raw of Object.values(locksMap)) {
-    const lock = asRecord(raw);
-    out.push({
-      scope: asString(lock.scope),
-      owner: asString(lock.owner),
-      workNodeId: asNullableString(lock.work_node_id),
-      expiresAt: asNonNegInt(lock.expires_at, 0),
-      reason: asString(lock.reason),
-    });
-  }
-  out.sort((a, b) => a.scope.localeCompare(b.scope));
-  return out;
+function mapLocks(raw: RawStateProjection["locks"]): LockLeaseView[] {
+  return raw.map((lock) => ({
+    scope: lock.scope,
+    owner: lock.owner,
+    workNodeId: lock.work_node_id,
+    expiresAt: asNonNegInt(lock.expires_at, 0),
+    reason: lock.reason,
+  }));
 }
 
-function projectChannels(
-  stateObj: Record<string, unknown>,
-  channelDepths: Record<string, number>,
-): ChannelDepthView[] {
-  const topology = asRecord(stateObj.topology);
-  const ir = asRecord(topology.ir ?? topology);
-  const irChannels = Array.isArray(ir.channels) ? ir.channels : [];
-  const out: ChannelDepthView[] = [];
-  for (const raw of irChannels) {
-    const ch = asRecord(raw);
-    const id = asString(ch.id);
-    out.push({
-      id,
-      from: asString(ch.from),
-      to: asString(ch.to),
-      itemKind: asString(ch.item_kind),
-      depth: asNonNegInt(channelDepths[id], 0),
-      capacity: Math.max(1, asNonNegInt(ch.capacity, 1)),
-    });
-  }
-  return out;
+function mapChannels(raw: RawStateProjection["channels"]): ChannelDepthView[] {
+  return raw.map((ch) => ({
+    id: ch.id,
+    from: ch.from,
+    to: ch.to,
+    itemKind: ch.item_kind,
+    depth: asNonNegInt(ch.depth, 0),
+    capacity: Math.max(1, asNonNegInt(ch.capacity, 1)),
+  }));
 }
 
-function projectBudgets(stateObj: Record<string, unknown>): BudgetPoolView[] {
-  const poolsMap = asRecord(stateObj.budget_pools);
-  const out: BudgetPoolView[] = [];
-  for (const raw of Object.values(poolsMap)) {
-    const pool = asRecord(raw);
-    const reservedMap = asRecord(pool.reserved_inflight);
-    let reservedInflight = 0;
-    for (const amount of Object.values(reservedMap)) {
-      reservedInflight += asNonNegInt(amount, 0);
-    }
-    const breakerObj = asRecord(pool.breaker);
-    const isOpen = breakerObj.state === "open";
-    out.push({
-      id: asString(pool.id),
-      spendLimit: asNonNegInt(pool.spend_limit, 0),
-      burstReserve: asNonNegInt(pool.burst_reserve, 0),
-      activeUsage: asNonNegInt(pool.active_usage, 0),
-      reservedInflight,
-      breaker: isOpen ? "open" : "closed",
-      cooldownUntil: isOpen ? asNonNegInt(breakerObj.cooldown_until, 0) : null,
-    });
-  }
-  out.sort((a, b) => a.id.localeCompare(b.id));
-  return out;
+function mapBudgets(raw: RawStateProjection["budgets"]): BudgetPoolView[] {
+  return raw.map((pool) => ({
+    id: pool.id,
+    spendLimit: asNonNegInt(pool.spend_limit, 0),
+    burstReserve: asNonNegInt(pool.burst_reserve, 0),
+    activeUsage: asNonNegInt(pool.active_usage, 0),
+    reservedInflight: asNonNegInt(pool.reserved_inflight, 0),
+    breaker: pool.breaker === "open" ? "open" : "closed",
+    cooldownUntil: pool.cooldown_until === null ? null : asNonNegInt(pool.cooldown_until, 0),
+  }));
 }
 
-function projectBoardEntries(stateObj: Record<string, unknown>): BoardEntryView[] {
-  const boardsMap = asRecord(stateObj.boards);
-  const out: BoardEntryView[] = [];
-  for (const [boardId, rawBoard] of Object.entries(boardsMap)) {
-    const board = asRecord(rawBoard);
-    const entries = Array.isArray(board.entries) ? board.entries : [];
-    for (const rawEntry of entries) {
-      const entry = asRecord(rawEntry);
-      out.push({
-        boardId,
-        entryId: asString(entry.entry_id),
-        author: asString(entry.author),
-        topic: asString(entry.topic),
-        mentions: asStringArray(entry.mentions),
-        ritualTag: asNullableString(entry.ritual_tag),
-        bodyRef: asString(entry.body_ref),
-        postedAt: asNonNegInt(entry.posted_at, 0),
-        wokenSubscribers: asStringArray(entry.woken_subscribers),
-      });
-    }
-  }
-  out.sort((a, b) => b.postedAt - a.postedAt || a.entryId.localeCompare(b.entryId));
-  return out.slice(0, 20);
+function mapBoardEntries(raw: RawStateProjection["recent_board_entries"]): BoardEntryView[] {
+  return raw.map((entry) => ({
+    boardId: entry.board_id,
+    entryId: entry.entry_id,
+    author: entry.author,
+    topic: entry.topic,
+    signalKind: entry.signal_kind ?? null,
+    mentions: [...entry.mentions],
+    ritualTag: entry.ritual_tag,
+    bodyRef: entry.body_ref,
+    postedAt: asNonNegInt(entry.posted_at, 0),
+    wokenSubscribers: [...entry.woken_subscribers],
+    shedSubscribers: [...(entry.shed_subscribers ?? [])],
+  }));
 }
 
-function projectPromotionCandidates(stateObj: Record<string, unknown>): PromotionCandidateView[] {
-  const compiler = asRecord(stateObj.compiler);
-  const patternsMap = asRecord(compiler.patterns);
-  const out: PromotionCandidateView[] = [];
-  for (const [pattern, raw] of Object.entries(patternsMap)) {
-    const record = asRecord(raw);
-    const traces = Array.isArray(record.verified_traces) ? record.verified_traces.length : 0;
-    const lifecycle = asRecord(record.lifecycle);
-    out.push({
-      pattern,
-      verifiedTraces: traces,
-      ritualHits: asNonNegInt(record.ritual_hits, 0),
-      lifecycleState: asString(lifecycle.state, "collecting"),
-    });
-  }
-  out.sort((a, b) => a.pattern.localeCompare(b.pattern));
-  return out;
+function mapBoardSubscriptions(
+  raw: RawStateProjection["board_subscriptions"],
+): BoardSubscriptionView[] {
+  return raw.map((sub) => ({
+    boardId: sub.board_id,
+    subscriberId: sub.subscriber_id,
+    topics: [...sub.topics],
+  }));
 }
 
-function projectSummary(
-  stateObj: Record<string, unknown>,
-  snapshot: RawSnapshotEnvelope,
-): {
+function mapClaimedWorkNodes(raw: RawStateProjection["claimed_work_nodes"]): ClaimedWorkNodeView[] {
+  return raw.map((node) => ({
+    nodeId: node.node_id,
+    agentId: node.agent_id,
+    lockScope: node.lock_scope,
+    testObligations: [...node.test_obligations],
+    contextDigest: node.context_digest,
+    checkpointNotes: [...node.checkpoint_notes],
+  }));
+}
+
+function mapPromotionCandidates(
+  raw: RawStateProjection["promotion_candidates"],
+): PromotionCandidateView[] {
+  return raw.map((cand) => ({
+    pattern: cand.pattern,
+    verifiedTraces: asNonNegInt(cand.verified_traces, 0),
+    ritualHits: asNonNegInt(cand.ritual_hits, 0),
+    lifecycleState: cand.lifecycle_state,
+  }));
+}
+
+function projectSummary(snapshot: RawSnapshotEnvelope): {
   readonly stage: ReasoningStage;
   readonly doctrineRev: number;
   readonly clock: number;
@@ -484,10 +522,12 @@ function projectSummary(
   if (snapshot.status !== "ok") {
     throw new Error(`arbiter: snapshot_summary failed: ${snapshot.message ?? "parse_error"}`);
   }
-  const channelDepths = snapshot.channel_depths ?? {};
-  const stageGate = asRecord(stateObj.stage_gate);
-  const polishRaw = stageGate.polish;
-  const polish: PolishStatus = polishRaw === "polished" ? "polished" : "draft";
+  const projection = snapshot.projection;
+  if (projection === undefined) {
+    throw new Error(
+      "arbiter: snapshot_summary response missing v2 projection (rebuild arbiter_wasm.wasm)",
+    );
+  }
   const stage: ReasoningStage = snapshot.stage ?? "plan_space";
   const clock = asNonNegInt(snapshot.clock, 0);
   const doctrineRev = asNonNegInt(snapshot.doctrine_rev, 1);
@@ -502,7 +542,7 @@ function projectSummary(
       readyWorkNodes: asNonNegInt(snapshot.ready_work_nodes, 0),
       boardEntries: asNonNegInt(snapshot.board_entries, 0),
       promotedHabits: asNonNegInt(snapshot.promoted_habits, 0),
-      channelDepths,
+      channelDepths: snapshot.channel_depths ?? {},
       ledger: snapshot.ledger ?? {
         total_ingested: 0,
         in_channels: 0,
@@ -511,12 +551,15 @@ function projectSummary(
         rejected_at_ingress: 0,
         quarantined: 0,
       },
-      polish,
-      locks: projectLocks(stateObj),
-      channels: projectChannels(stateObj, channelDepths),
-      budgets: projectBudgets(stateObj),
-      recentBoardEntries: projectBoardEntries(stateObj),
-      promotionCandidates: projectPromotionCandidates(stateObj),
+      polish: projection.polish === "polished" ? "polished" : "draft",
+      locks: mapLocks(projection.locks),
+      channels: mapChannels(projection.channels),
+      budgets: mapBudgets(projection.budgets),
+      boardIds: [...projection.board_ids],
+      recentBoardEntries: mapBoardEntries(projection.recent_board_entries),
+      boardSubscriptions: mapBoardSubscriptions(projection.board_subscriptions),
+      claimedWorkNodes: mapClaimedWorkNodes(projection.claimed_work_nodes),
+      promotionCandidates: mapPromotionCandidates(projection.promotion_candidates),
     },
   };
 }
@@ -611,49 +654,33 @@ export function updatePendingRequests(
   return { items: kept, added };
 }
 
-/** Extracts the clean-window bootstrap payload from the post-transition WASM state (`req:plugin.checkpoint_and_rotate_hook`). */
+/** Builds the clean-window bootstrap payload from the WASM-emitted `RunSummary` (`req:plugin.checkpoint_and_rotate_hook`). */
 export function extractCompactionBootstrap(
-  stateObject: Record<string, unknown>,
+  doctrineRev: number,
+  summary: RunSummary,
   agentId: string,
   action: CompactionActionInput,
   doctrineText: string | null,
   notes: readonly string[],
 ): CompactionBootstrap {
-  const stageGate = asRecord(stateObject.stage_gate);
-  const doctrineRev = asNonNegInt(stageGate.doctrine_rev, 1);
   const targetAgentId =
     action.action === "checkpoint_and_rotate" ? action.replacementAgentId : agentId;
 
-  const workNodesMap = asRecord(stateObject.work_nodes);
-  const targetWorkNodes: Array<{
-    nodeId: string;
-    lockScope: string;
-    testObligations: string[];
-    contextDigest: string;
-    checkpointNotes: string[];
-  }> = [];
-  for (const [nodeId, rawNode] of Object.entries(workNodesMap)) {
-    const node = asRecord(rawNode);
-    const status = asRecord(node.status);
-    if (status.status === "claimed" && status.agent_id === targetAgentId) {
-      const spec = asRecord(node.spec);
-      targetWorkNodes.push({
-        nodeId,
-        lockScope: asString(spec.lock_scope),
-        testObligations: asStringArray(spec.test_obligations),
-        contextDigest: asString(node.context_digest),
-        checkpointNotes: [...asStringArray(node.checkpoint_notes), ...notes],
-      });
-    }
-  }
-  targetWorkNodes.sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  const targetWorkNodes = summary.claimedWorkNodes
+    .filter((node) => node.agentId === targetAgentId)
+    .map((node) => ({
+      nodeId: node.nodeId,
+      lockScope: node.lockScope,
+      testObligations: [...node.testObligations],
+      contextDigest: node.contextDigest,
+      checkpointNotes: [...node.checkpointNotes, ...notes],
+    }));
 
   const boardId = action.action === "checkpoint_and_rotate" ? (action.boardId ?? null) : null;
-  const allBoardEntries = projectBoardEntries(stateObject);
   const boardContext =
     boardId === null
-      ? allBoardEntries.slice(0, 10)
-      : allBoardEntries.filter((entry) => entry.boardId === boardId).slice(0, 10);
+      ? summary.recentBoardEntries.slice(0, 10)
+      : summary.recentBoardEntries.filter((entry) => entry.boardId === boardId).slice(0, 10);
 
   return {
     doctrineRev,
@@ -794,12 +821,12 @@ export class WasmKernelHost {
       throw new Error(`arbiter: state_digest failed: ${digest.message ?? "parse_error"}`);
     }
 
-    const projected = projectSummary(init.state, snapshot);
+    const projected = projectSummary(snapshot);
     const parsedTopology = asRecord(JSON.parse(topologyJson));
     return {
       topologyJson,
       topologyName: validation.name ?? asString(parsedTopology.name, "arbiter-run"),
-      schemaVersion: Math.max(1, asNonNegInt(parsedTopology.schema_version, 1)),
+      schemaVersion: Math.max(1, asNonNegInt(parsedTopology.schema_version, 2)),
       stateJson,
       stage: projected.stage,
       doctrineRev: projected.doctrineRev,
@@ -845,20 +872,17 @@ export class WasmKernelHost {
       parsed.status === "ok"
         ? (extractJsonField(envelopeRaw, "state") ?? JSON.stringify(parsed.state))
         : previousStateJson;
-    const stateObject =
-      parsed.status === "ok" ? parsed.state : (JSON.parse(previousStateJson) as KernelJsonObject);
     const snapshot = JSON.parse(binding.snapshotSummaryRaw(nextStateJson)) as RawSnapshotEnvelope;
     const digest = JSON.parse(binding.stateDigestRaw(nextStateJson)) as RawDigestEnvelope;
     if (digest.status !== "ok" || digest.state_digest === undefined) {
       throw new Error(`arbiter: state_digest failed: ${digest.message ?? "parse_error"}`);
     }
 
-    const projected = projectSummary(stateObject, snapshot);
+    const projected = projectSummary(snapshot);
     if (parsed.status === "ok") {
       return {
         status: "ok",
         stateJson: nextStateJson,
-        stateObject,
         output: parsed.output,
         stage: projected.stage,
         doctrineRev: projected.doctrineRev,
@@ -871,7 +895,6 @@ export class WasmKernelHost {
     return {
       status: "rejected",
       stateJson: nextStateJson,
-      stateObject,
       rejection: parsed.rejection,
       stage: projected.stage,
       doctrineRev: projected.doctrineRev,

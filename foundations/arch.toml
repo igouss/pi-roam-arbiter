@@ -27,8 +27,11 @@ files = [
   "run.ts",
   "run-make.tsx",
   "run-page.tsx",
+  "run-settings.tsx",
+  "run-shell.tsx",
   "server.ts",
   "store.ts",
   "web.tsx",
+  "worker-governance.ts",
   "worker.ts",
 ]

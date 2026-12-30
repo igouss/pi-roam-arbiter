@@ -1,6 +1,6 @@
 # `igouss/pi-roam-arbiter` — Native Pi Roam WASM Host for Arbiter
 
-Tier: 1 (thin TypeScript host shell over Tier 1 pure WASM kernel `igouss/arbiter`) · Language: TypeScript (Pi Roam v1 plugin) + Rust WASM (`devboxPkgs.arbiter-wasm`).  
+Tier: 0 (thin TypeScript host shell over Tier 1 pure WASM kernel `igouss/arbiter`) · Language: TypeScript (Pi Roam v1 plugin) + Rust WASM (`devboxPkgs.arbiter-wasm`).  
 Follows `igouss/architecture/{ARCHITECTURE,SPEC}.md`, `adr:builtin-pi-roam-shell`, `adr:pi-roam-things-and-vault-storage`, `adr:polyglot-services-and-thin-ts-adapters`, `adr:separate-repos-per-component`, and `adr:first-real-adapter-pi-roam-wasm` _(Accepted)_.
 
 ---
@@ -34,7 +34,7 @@ All coordination physics and invariants stay inside `arbiter_wasm.wasm` (`inv:pl
 ### Thing Contract (`ArbiterRun`)
 
 - **Creation Input (`ArbiterRunInput`):**
-  - `topologyJson`: canonical JSON IR string (`IR_SCHEMA_VERSION = 1`, validated via `arbiter_wasm.wasm`; TOML authoring stays outside the plugin via `arbiter compile`)
+  - `topologyJson`: canonical JSON IR string (`IR_SCHEMA_VERSION = 2`, validated via `arbiter_wasm.wasm`; TOML authoring stays outside the plugin via `arbiter compile`)
   - `verifyMachine` _(optional)_: linked Pi Roam `Machine` ID (preferring an `igouss.gondolin` sandbox; local execution requires explicit opt-in)
   - `autoDispatchAgents` _(optional, default `false`)_: keeps `RunAgent` in pull/advisory mode by default
 - **Persisted State (projected to UI & tools):**

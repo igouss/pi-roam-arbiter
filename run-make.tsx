@@ -21,12 +21,24 @@ import { messages } from "./messages.ts";
 
 const MINIMAL_EXAMPLE_JSON = JSON.stringify(
   {
-    schema_version: 1,
+    schema_version: 2,
     name: "minimal-dual-process",
     stage: "execution_space",
     capability_profiles: [
-      { id: "fast-transform", lab_lineage: "lab-c", context_budget: 16000 },
-      { id: "frontier-reasoner", lab_lineage: "lab-a", context_budget: 128000 },
+      {
+        id: "fast-transform",
+        lab_lineage: "lab-c",
+        context_budget: 16000,
+        reasoning_effort: "low",
+        coordination_style: "fast_transform",
+      },
+      {
+        id: "frontier-reasoner",
+        lab_lineage: "lab-a",
+        context_budget: 128000,
+        reasoning_effort: "high",
+        coordination_style: "message_board_peer",
+      },
     ],
     operators: [
       { id: "ingress", kind: "ingress_gate" },
@@ -74,7 +86,11 @@ const MINIMAL_EXAMPLE_JSON = JSON.stringify(
         rate_limit_per_window: 20,
         window_ticks: 10,
         entry_ttl_ticks: 50,
-        subscriptions: {},
+        budget_pool: "main",
+        wakeup_cost: 5,
+        subscriptions: {
+          agent: ["dead_end", "interface_hazard", "pre_verify_pitch"],
+        },
       },
     ],
   },
@@ -138,7 +154,7 @@ export function RunMake({ onState, blocked, prefill, workspace }: MakeProps<Arbi
         <TextArea
           disabled={blocked}
           onValueChange={setTopologyJson}
-          placeholder='{"schema_version": 1, "name": "...", ...}'
+          placeholder='{"schema_version": 2, "name": "...", ...}'
           rows={12}
           value={topologyJson}
         />

@@ -46,7 +46,6 @@ describe("slice:wasm-thing-skeleton", () => {
       const owner = await machineOwner(server, ctx);
       const store = await thingsStore(server.host, ctx);
 
-      // Invalid JSON syntax must be rejected by WASM parse_error.
       await assert.rejects(
         () =>
           server.host.root(
@@ -67,7 +66,6 @@ describe("slice:wasm-thing-skeleton", () => {
         /parse_error/,
       );
 
-      // Statically invalid topology (zero capacity channel) must be rejected by WASM validation.
       const invalidTopo = JSON.parse(topologyJson) as { channels: { capacity: number }[] };
       const firstChannel = invalidTopo.channels[0];
       assert.ok(firstChannel !== undefined);
@@ -92,7 +90,6 @@ describe("slice:wasm-thing-skeleton", () => {
         /zero_capacity_channel/,
       );
 
-      // Create a run dedicated to verifying concurrent serialization and monotonic ticks.
       const concurrentRunId = await server.host.root(
         (ownerCtx) =>
           store.make(
@@ -130,7 +127,6 @@ describe("slice:wasm-thing-skeleton", () => {
       );
       assert.deepEqual(concurrentTicks, [1, 2, 3, 4, 5, 6]);
 
-      // Create the replay-parity run and verify pure decide + full replay equivalence.
       const runId = await server.host.root(
         (ownerCtx) =>
           store.make(
@@ -147,7 +143,7 @@ describe("slice:wasm-thing-skeleton", () => {
         { principal: owner },
       );
 
-      const expectedDigest = "f1d89a4f030c1c7ab5de6dc6d622d07d";
+      const expectedDigest = "842977cb87d7f8da1350b5efc3de75c4";
       const expectedLedger = {
         total_ingested: 16,
         in_channels: 0,
@@ -205,7 +201,10 @@ describe("slice:wasm-thing-skeleton", () => {
           await writeFile(topoPath, JSON.stringify(bundle.topology, null, 2));
           await writeFile(logPath, JSON.stringify(bundle.commandLog, null, 2));
 
-          const cliOut = execFileSync("arbiter", ["replay", "--json", topoPath, logPath], {
+          const siblingCli = resolve(REPO_ROOT, "..", "arbiter", "target", "debug", "arbiter");
+          const arbiterBin =
+            process.env.ARBITER_BIN ?? (existsSync(siblingCli) ? siblingCli : "arbiter");
+          const cliOut = execFileSync(arbiterBin, ["replay", "--json", topoPath, logPath], {
             encoding: "utf8",
           });
           const report = JSON.parse(cliOut) as {
@@ -221,7 +220,6 @@ describe("slice:wasm-thing-skeleton", () => {
         { principal: owner },
       );
 
-      // Verify persisted Chord documents survive a full server restart.
       server = await server.restart(ctx);
       const restartedOwner = await machineOwner(server, ctx);
       const restartedStore = await thingsStore(server.host, ctx);

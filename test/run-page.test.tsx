@@ -1,17 +1,32 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, withTicks } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { Settings, type ViewRoute } from "@earendil-works/pi-roam/v1/web";
 import { ArbiterRun, ArbiterRunView } from "../contract.ts";
 import { RunMake } from "../run-make.tsx";
+import { ArbiterSessionChip, ArbiterSwarmSideView } from "../run-shell.tsx";
 
 const TEST_TOPOLOGY_JSON = JSON.stringify({
-  schema_version: 1,
+  schema_version: 2,
   name: "ui-status-test",
   stage: "execution_space",
   capability_profiles: [
-    { id: "fast-transform", lab_lineage: "lab-c", context_budget: 16000 },
-    { id: "frontier-reasoner", lab_lineage: "lab-a", context_budget: 128000 },
+    {
+      id: "fast-transform",
+      lab_lineage: "lab-c",
+      context_budget: 16000,
+      reasoning_effort: "low",
+      coordination_style: "fast_transform",
+    },
+    {
+      id: "frontier-reasoner",
+      lab_lineage: "lab-a",
+      context_budget: 128000,
+      reasoning_effort: "high",
+      coordination_style: "message_board_peer",
+    },
   ],
   operators: [
     { id: "ingress", kind: "ingress_gate" },
@@ -59,13 +74,15 @@ const TEST_TOPOLOGY_JSON = JSON.stringify({
       rate_limit_per_window: 20,
       window_ticks: 10,
       entry_ttl_ticks: 50,
+      budget_pool: "main",
+      wakeup_cost: 5,
       subscriptions: { "agent-alpha": ["status"] },
     },
   ],
 });
 
 it("validates canonical JSON IR syntax in RunMake and emits ready state on minimal example", async () => {
-  const page = await componentPage({ as: "owner", builtIns: ["things", "environments"] });
+  const page = await componentPage({ as: "owner" });
   const observed: string[] = [];
   page.render(
     <RunMake
@@ -93,7 +110,7 @@ it("validates canonical JSON IR syntax in RunMake and emits ready state on minim
 });
 
 it("renders native ArbiterRun status view with zero iframes and exports replay bundle", async () => {
-  const page = await componentPage({ as: "owner", builtIns: ["things", "environments"] });
+  const page = await componentPage({ as: "owner" });
   const runId = await page.make(ArbiterRun, {
     name: "UI Status Run",
     input: { topologyJson: TEST_TOPOLOGY_JSON },
@@ -140,6 +157,7 @@ it("renders native ArbiterRun status view with zero iframes and exports replay b
         entryId: "entry-ui-1",
         author: "agent-ui",
         topic: "status",
+        signalKind: "pre_verify_pitch",
         mentions: ["@agent-alpha"],
         bodyRef: "cas:board:1",
       },
@@ -159,6 +177,9 @@ it("renders native ArbiterRun status view with zero iframes and exports replay b
   await page.screen.findByText("main");
   await page.screen.findByText("closed");
   await page.screen.findByText("entry-ui-1");
+  await page.screen.findByText("pre_verify_pitch");
+  await page.screen.findByText("Board Subscriptions");
+  await page.screen.findByText("Lateral Peer Session Bindings");
   await page.screen.findByText("wake:main-board:entry-ui-1:agent-alpha");
   assert.equal(document.querySelectorAll("iframe").length, 0, "expected zero iframe elements");
 
@@ -171,5 +192,83 @@ it("renders native ArbiterRun status view with zero iframes and exports replay b
   const exportedText = exportEl.textContent ?? "";
   assert.ok(exportedText.includes(expectedDigest), "expected exported bundle to carry stateDigest");
   assert.ok(exportedText.includes("commandLog"), "expected exported bundle to carry commandLog");
+  assert.equal(page.errors.length, 0, `unexpected errors: ${JSON.stringify(page.errors)}`);
+});
+
+it("renders native ArbiterRun Settings face and persists dispatch policy updates", async () => {
+  const page = await componentPage({ as: "owner" });
+  const runId = await page.make(ArbiterRun, {
+    name: "UI Settings Run",
+    input: { topologyJson: TEST_TOPOLOGY_JSON, autoDispatchAgents: false },
+  });
+
+  page.render(<Settings target={{ kind: "thing", workspace: page.team, thing: runId }} />);
+  await page.loaded();
+  await page.screen.findByText("Dispatch Policy");
+  await page.screen.findByText("Profile model bindings");
+
+  const autoSwitch = await page.screen.findByRole("switch", {
+    name: "Auto-dispatch RunAgent sessions (default: pull/advisory)",
+  });
+  await page.user.click(autoSwitch);
+  const saveBtn = await page.screen.findByRole("button", { name: "Save settings" });
+  await page.user.click(saveBtn);
+  await page.screen.findByText("Settings saved.");
+
+  const autoDispatch = await page.host.root(async (callCtx) => {
+    const ref = withTicks(
+      await callCtx.get(ArbiterRun.contract, { workspace: page.team, thing: runId }),
+      "inspect",
+    );
+    assert.ok(ref !== undefined);
+    return ref.config.value.autoDispatchAgents;
+  }, ctx);
+  assert.equal(autoDispatch, true);
+  assert.equal(page.errors.length, 0, `unexpected errors: ${JSON.stringify(page.errors)}`);
+});
+
+it("renders native ArbiterSessionChip and ArbiterSwarmSideView with live kernel state", async () => {
+  const page = await componentPage({ as: "owner" });
+  const runId = await page.make(ArbiterRun, {
+    name: "Session Shell Run",
+    input: { topologyJson: TEST_TOPOLOGY_JSON },
+  });
+  await page.host.root(async (callCtx) => {
+    const ref = withTicks(
+      await callCtx.get(ArbiterRun.contract, { workspace: page.team, thing: runId }),
+      "govern",
+    );
+    assert.ok(ref !== undefined);
+    await ref.claimWork(
+      {
+        nodeId: "wn:ui-check",
+        agentId: "peer-ui",
+        ttlTicks: 25,
+        reason: "shell lock test",
+      },
+      callCtx,
+    );
+  }, ctx);
+
+  const fakeSession = page.team as unknown as import("@earendil-works/pi-roam/v1").SessionId;
+  const rootConv = "main" as ConversationKey;
+  const emptyRoute: ViewRoute<undefined> = {
+    value: undefined,
+    inner: [],
+    go: () => undefined,
+    replace: () => undefined,
+  };
+
+  page.render(
+    <div>
+      <ArbiterSessionChip conversation={rootConv} session={fakeSession} />
+      <ArbiterSwarmSideView conversation={rootConv} route={emptyRoute} session={fakeSession} />
+    </div>,
+  );
+  await page.loaded();
+  await page.screen.findByText(/Arbiter · execution_space · 1 locks/);
+  await page.screen.findByText("run-page.tsx");
+  await page.screen.findByText("peer-ui");
+  assert.equal(document.querySelectorAll("iframe").length, 0, "expected zero iframe elements");
   assert.equal(page.errors.length, 0, `unexpected errors: ${JSON.stringify(page.errors)}`);
 });

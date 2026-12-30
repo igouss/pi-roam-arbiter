@@ -13,6 +13,7 @@ import {
   RowHeading,
   type ThingViewProps,
   useAction,
+  useCommand,
   useMessages,
   useMessageText,
 } from "@earendil-works/pi-roam/v1/web";
@@ -20,9 +21,11 @@ import { useState } from "react";
 import type {
   ArbiterRun,
   BoardEntryView,
+  BoardSubscriptionView,
   BudgetPoolView,
   ChannelDepthView,
   LockLeaseView,
+  PeerBindingsMap,
   PendingRequestRecord,
   PromotionCandidateView,
   ReplayBundle,
@@ -30,6 +33,7 @@ import type {
   RunSummary,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { ExportReplayCommand } from "./run-shell.tsx";
 
 /** State members watched by the native `igouss.arbiter.run` status view. */
 export const RUN_PAGE_READ = [
@@ -41,6 +45,7 @@ export const RUN_PAGE_READ = [
   "stateDigest",
   "summary",
   "pendingRequests",
+  "peerBindings",
   "config",
   "lastProblem",
 ] as const;
@@ -71,6 +76,7 @@ export function RunPage({ held }: ThingViewProps<typeof ArbiterRun, typeof RUN_P
     stateDigest,
     summary,
     pendingRequests,
+    peerBindings,
     config,
     lastProblem,
   } = held.data;
@@ -95,6 +101,8 @@ export function RunPage({ held }: ThingViewProps<typeof ArbiterRun, typeof RUN_P
       );
     }
   };
+
+  useCommand(ExportReplayCommand, inspect === undefined ? undefined : handleExport);
 
   const handleReset = async () => {
     if (govern === undefined) {
@@ -124,6 +132,8 @@ export function RunPage({ held }: ThingViewProps<typeof ArbiterRun, typeof RUN_P
       <ChannelsTable channels={summary.channels} />
       <BudgetsTable budgets={summary.budgets} />
       <BoardEntriesTable entries={summary.recentBoardEntries} />
+      <BoardSubscriptionsTable subscriptions={summary.boardSubscriptions} />
+      <PeerBindingsTable bindings={peerBindings} />
       <PendingRequestsTable requests={pendingRequests} />
       <HabitsTable candidates={summary.promotionCandidates} />
 
@@ -214,6 +224,7 @@ function StageHeader({
 
 function DispatchPolicyCard({ config }: { readonly config: RunConfig }) {
   const { t } = useMessages(messages);
+  const modelEntries = Object.entries(config.profileModels);
   return (
     <Stack align="stretch" gap="xSmall">
       <RowHeading>{t("dispatchPolicyHeading")}</RowHeading>
@@ -225,6 +236,14 @@ function DispatchPolicyCard({ config }: { readonly config: RunConfig }) {
         <KeyValue.Key>{t("autoDispatchAgentsLabel")}</KeyValue.Key>
         <KeyValue.Value>
           {config.autoDispatchAgents ? "Auto-dispatch" : "Pull / advisory"}
+        </KeyValue.Value>
+        <KeyValue.Key>{t("profileModelsLabel")}</KeyValue.Key>
+        <KeyValue.Value>
+          {modelEntries.length > 0
+            ? modelEntries
+                .map(([profile, choice]) => `${profile}=${choice.model} (${choice.thinking})`)
+                .join(", ")
+            : "Default workspace model"}
         </KeyValue.Value>
       </KeyValue.Grid>
     </Stack>
@@ -405,9 +424,11 @@ function BoardEntriesTable({ entries }: { readonly entries: readonly BoardEntryV
               <Table.Row>
                 <Table.HeaderCell>Board</Table.HeaderCell>
                 <Table.HeaderCell>Entry</Table.HeaderCell>
+                <Table.HeaderCell>Signal</Table.HeaderCell>
                 <Table.HeaderCell>Author</Table.HeaderCell>
                 <Table.HeaderCell>Topic</Table.HeaderCell>
                 <Table.HeaderCell>Woken</Table.HeaderCell>
+                <Table.HeaderCell>Shed</Table.HeaderCell>
                 <Table.HeaderCell>Tick</Table.HeaderCell>
               </Table.Row>
             </Table.Head>
@@ -420,6 +441,9 @@ function BoardEntriesTable({ entries }: { readonly entries: readonly BoardEntryV
                   <Table.Cell>
                     <Table.CellPrimary>{entry.entryId}</Table.CellPrimary>
                   </Table.Cell>
+                  <Table.Cell>
+                    <Table.CellSecondary>{entry.signalKind ?? "note"}</Table.CellSecondary>
+                  </Table.Cell>
                   <Table.Cell>{entry.author}</Table.Cell>
                   <Table.Cell>{entry.topic}</Table.Cell>
                   <Table.Cell>
@@ -429,7 +453,89 @@ function BoardEntriesTable({ entries }: { readonly entries: readonly BoardEntryV
                         : "none"}
                     </Table.CellSecondary>
                   </Table.Cell>
+                  <Table.Cell>
+                    <Table.CellSecondary>
+                      {entry.shedSubscribers.length > 0 ? entry.shedSubscribers.join(", ") : "—"}
+                    </Table.CellSecondary>
+                  </Table.Cell>
                   <Table.Cell>{String(entry.postedAt)}</Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table.Root>
+        </Table.Container>
+      )}
+    </Stack>
+  );
+}
+
+function BoardSubscriptionsTable({
+  subscriptions,
+}: {
+  readonly subscriptions: readonly BoardSubscriptionView[];
+}) {
+  const { t } = useMessages(messages);
+  return (
+    <Stack align="stretch" gap="xSmall">
+      <RowHeading>{t("boardSubscriptionsHeading")}</RowHeading>
+      {subscriptions.length === 0 ? (
+        <Text>{t("noBoardSubscriptions")}</Text>
+      ) : (
+        <Table.Container>
+          <Table.Root>
+            <Table.Head>
+              <Table.Row>
+                <Table.HeaderCell>Board</Table.HeaderCell>
+                <Table.HeaderCell>Subscriber</Table.HeaderCell>
+                <Table.HeaderCell>Topics</Table.HeaderCell>
+              </Table.Row>
+            </Table.Head>
+            <Table.Body>
+              {subscriptions.map((sub) => (
+                <Table.Row key={`${sub.boardId}:${sub.subscriberId}`}>
+                  <Table.Cell>
+                    <Table.CellSecondary>{sub.boardId}</Table.CellSecondary>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Table.CellPrimary>{sub.subscriberId}</Table.CellPrimary>
+                  </Table.Cell>
+                  <Table.Cell>{sub.topics.join(", ")}</Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table.Root>
+        </Table.Container>
+      )}
+    </Stack>
+  );
+}
+
+function PeerBindingsTable({ bindings }: { readonly bindings: PeerBindingsMap }) {
+  const { t } = useMessages(messages);
+  const rows = Object.entries(bindings).sort(([a], [b]) => a.localeCompare(b));
+  return (
+    <Stack align="stretch" gap="xSmall">
+      <RowHeading>{t("peerBindingsHeading")}</RowHeading>
+      {rows.length === 0 ? (
+        <Text>{t("noPeerBindings")}</Text>
+      ) : (
+        <Table.Container>
+          <Table.Root>
+            <Table.Head>
+              <Table.Row>
+                <Table.HeaderCell>Peer ID</Table.HeaderCell>
+                <Table.HeaderCell>Session ID</Table.HeaderCell>
+              </Table.Row>
+            </Table.Head>
+            <Table.Body>
+              {rows.map(([peerId, session]) => (
+                <Table.Row key={peerId}>
+                  <Table.Cell>
+                    <Table.CellPrimary>{peerId}</Table.CellPrimary>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Table.CellSecondary>{session}</Table.CellSecondary>
+                  </Table.Cell>
                 </Table.Row>
               ))}
             </Table.Body>

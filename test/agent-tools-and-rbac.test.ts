@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { agentTool, BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
   ids,
   owner as machineOwner,
@@ -14,8 +15,12 @@ import {
   thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
 import { withChordHost } from "@earendil-works/pi-roam/v1/worker";
-import { HeldThings, KindTools } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ArbiterRun, type ArbiterRunId } from "../contract.ts";
+import {
+  HeldThings,
+  KindTools,
+  ThingHarnessParts,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { ARBITER_TOOL_SWITCHES, ArbiterRun, type ArbiterRunId, ArbiterTools } from "../contract.ts";
 import { stagePlugin } from "./stage-plugin.ts";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +36,8 @@ function topologyWithBoardJson(): string {
       rate_limit_per_window: 20,
       window_ticks: 10,
       entry_ttl_ticks: 50,
+      budget_pool: "main",
+      wakeup_cost: 5,
       subscriptions: {
         "agent-alpha": ["handoff", "alerts"],
         "dormant-agent": ["unrelated"],
@@ -41,7 +48,7 @@ function topologyWithBoardJson(): string {
 }
 
 describe("slice:agent-tools-and-rbac", () => {
-  it("enforces inspect/operate/govern RBAC separation for people and session agents including raw step", async () => {
+  it("enforces inspect/operate/govern RBAC separation for people and session agents including all governed raw step commands", async () => {
     const staged = await stagePlugin();
     const server = await testServer({ plugins: [staged.dir] }, ctx);
     try {
@@ -77,7 +84,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: owner },
       );
 
-      // Viewer can inspect (decide/exportReplay), never operate or govern.
       await server.host.root(
         async (viewerCtx) => {
           const baseRef = await viewerCtx.get(ArbiterRun.contract, {
@@ -98,7 +104,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: viewerPerson },
       );
 
-      // Agent with editor role holds inspect + operate, NOT govern.
       const agentSession = ids.session("arbiter-editor-agent");
       const agentPrincipal = { kind: "worker" as const, session: agentSession };
       await store.setRole(
@@ -126,14 +131,13 @@ describe("slice:agent-tools-and-rbac", () => {
             "editor agent must not hold govern",
           );
 
-          // Operational calls succeed.
           const claimed = await operateRef.claimWork(
             { nodeId: "wn:topology-and-channels", agentId: "agent-a", ttlTicks: 15 },
             agentCtx,
           );
           assert.equal(claimed.status, "ok");
+          assert.equal(operateRef.peerBindings.value["agent-a"], agentSession);
 
-          // Governance commands through raw step MUST be rejected with forbidden.
           await assert.rejects(
             () =>
               operateRef.step(
@@ -168,12 +172,39 @@ describe("slice:agent-tools-and-rbac", () => {
               ),
             /govern tick/,
           );
+
+          await assert.rejects(
+            () =>
+              operateRef.step(
+                {
+                  command: { cmd: "mark_work_graph_polished" },
+                },
+                agentCtx,
+              ),
+            /govern tick/,
+          );
+
+          await assert.rejects(
+            () =>
+              operateRef.step(
+                {
+                  command: {
+                    cmd: "record_habit_evaluation",
+                    pattern: "pat:test",
+                    candidate_digest: "sha256:spoofed",
+                    verdict: "passed",
+                    confidence_bps: 9500,
+                  },
+                },
+                agentCtx,
+              ),
+            /govern tick/,
+          );
         },
         ctx,
         { principal: agentPrincipal },
       );
 
-      // Verify neither denied governance attempt entered commandLog.
       await server.host.root(
         async (ownerCtx) => {
           const ref = withTicks(
@@ -188,7 +219,6 @@ describe("slice:agent-tools-and-rbac", () => {
         { principal: owner },
       );
 
-      // Elevating agent to admin grants govern tick and unlocks setStage / applyPatch / raw step.
       await store.setRole(
         {
           workspace: store.pi,
@@ -207,6 +237,9 @@ describe("slice:agent-tools-and-rbac", () => {
             "govern",
           );
           assert.ok(governRef !== undefined, "admin agent must hold govern tick");
+
+          const polished = await governRef.polishWorkGraph({}, agentCtx);
+          assert.equal(polished.status, "ok");
 
           const stagedResult = await governRef.setStage(
             { stage: "execution_space", doctrineRev: 2, reason: "policy bump" },
@@ -240,7 +273,7 @@ describe("slice:agent-tools-and-rbac", () => {
     }
   });
 
-  it("registers native agent tools on worker facet and handles checkpoint_and_rotate bootstrap persistence", async () => {
+  it("registers switched ArbiterTools on worker facet, supports V2 board subscriptions and deterministic compaction bootstrap, and enforces per-place switches", async () => {
     const staged = await stagePlugin();
     let server = await testServer({ plugins: [staged.dir, TEST_MODEL_PROVIDER] }, ctx);
     let harness: Awaited<ReturnType<typeof testHarness>> | undefined;
@@ -250,44 +283,51 @@ describe("slice:agent-tools-and-rbac", () => {
 
       const kindMap = await until(
         await harness.host.registry(KindTools, ctx),
-        (map) => map.has(ArbiterRun.name),
+        (map) => map.has(ArbiterTools.name),
         ctx,
       );
-      const kindEntry = kindMap.get(ArbiterRun.name);
-      assert.ok(kindEntry !== undefined, "expected KindTools entry for igouss.arbiter.run");
+      assert.ok(
+        kindMap.has(ArbiterTools.name),
+        "expected switchesTools KindTools entry for igouss.arbiter.tools",
+      );
+
+      const partsMap = await until(
+        await harness.host.registry(ThingHarnessParts, ctx),
+        (map) => map.has(ArbiterTools.name),
+        ctx,
+      );
+      const switchedPart = partsMap.get(ArbiterTools.name);
+      assert.ok(switchedPart !== undefined, "expected switchedTools part for igouss.arbiter.tools");
 
       const holding = await until(
         await harness.host.registry(HeldThings, ctx),
-        (value) => value !== null && value !== undefined,
+        (value) =>
+          value !== null &&
+          value !== undefined &&
+          (value.things.get(ArbiterTools.name)?.length ?? 0) > 0,
         ctx,
       );
       assert.ok(holding !== null && holding !== undefined, "expected HeldThings holding on worker");
-      const tools = kindEntry.value.tools({
+      const heldSwitches = holding.things.get(ArbiterTools.name) ?? [];
+      assert.ok(heldSwitches.length > 0, "expected seeded ArbiterTools thing in workspace");
+
+      assert.ok(switchedPart.value.part !== undefined, "expected switchedTools part function");
+      const partOutput = switchedPart.value.part(heldSwitches, {
         here: holding.here,
         agent: holding.agent,
         given: () => Promise.resolve("last"),
       });
-      const names = tools.map((t) => t.name).sort();
-      assert.deepEqual(names, [
-        "apply-patch",
-        "board-claim",
-        "board-post",
-        "claim-work",
-        "complete",
-        "decide",
-        "digest",
-        "export-replay",
-        "handle-compaction",
-        "make",
-        "set-stage",
-        "snapshot",
-        "step",
-      ]);
+      const tools = partOutput.tools ?? [];
+      const expectedToolNames = ARBITER_TOOL_SWITCHES.map((s) =>
+        agentTool(ArbiterRun.name, s),
+      ).sort();
+      assert.deepEqual(tools.map((t) => t.name).sort(), expectedToolNames);
 
       const chordCtx = withChordHost(harness.host, ctx);
-      const callTool = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
-        const tool = tools.find((entry) => entry.name === name);
-        assert.ok(tool !== undefined, `missing tool ${name}`);
+      const callTool = async <T>(switchName: string, args: Record<string, unknown>): Promise<T> => {
+        const fullName = agentTool(ArbiterRun.name, switchName);
+        const tool = tools.find((entry) => entry.name === fullName);
+        assert.ok(tool !== undefined, `missing tool ${fullName}`);
         const result = await tool.execute(args, {} as never, chordCtx);
         if (result.structuredOutput !== undefined) {
           return result.structuredOutput as T;
@@ -325,19 +365,69 @@ describe("slice:agent-tools-and-rbac", () => {
       assert.equal(conflict.status, "rejected");
       assert.equal(conflict.rejection.code, "already_claimed");
 
-      const posted = await callTool<{ status: string }>("board-post", {
+      const afterConflict = await callTool<{ peerBindings: Record<string, string> }>("snapshot", {
+        run: made.run,
+      });
+      assert.equal(
+        afterConflict.peerBindings["agent-beta"],
+        undefined,
+        "rejected claimWork must not bind peerBindings",
+      );
+
+      const opened = await callTool<{ status: string }>("board-open-task", {
+        run: made.run,
+        boardId: "main-board",
+        taskId: "task:handoff-1",
+      });
+      assert.equal(opened.status, "ok");
+
+      const claimedTask = await callTool<{ status: string }>("board-claim", {
+        run: made.run,
+        boardId: "main-board",
+        taskId: "task:handoff-1",
+        claimant: "agent-alpha",
+      });
+      assert.equal(claimedTask.status, "ok");
+
+      const subscribed = await callTool<{
+        status: string;
+        summary: { boardSubscriptions: { subscriberId: string; topics: string[] }[] };
+      }>("board-subscribe", {
+        run: made.run,
+        boardId: "main-board",
+        subscriber: "agent-beta",
+        topics: ["dead_end", "handoff"],
+      });
+      assert.equal(subscribed.status, "ok");
+      assert.ok(
+        subscribed.summary.boardSubscriptions.some(
+          (s) => s.subscriberId === "agent-beta" && s.topics.includes("dead_end"),
+        ),
+      );
+
+      const posted = await callTool<{
+        status: string;
+        summary: {
+          recentBoardEntries: { entryId: string; signalKind: string | null }[];
+        };
+      }>("board-post", {
         run: made.run,
         boardId: "main-board",
         entryId: "entry-1",
         author: "agent-alpha",
-        topic: "handoff",
+        topic: "dead_end",
+        signalKind: "dead_end",
         mentions: ["@agent-beta"],
-        bodyRef: "cas:note:1",
+        bodyRef: "cas:note:dead-end-1",
       });
       assert.equal(posted.status, "ok");
+      assert.equal(
+        posted.summary.recentBoardEntries.find((e) => e.entryId === "entry-1")?.signalKind,
+        "dead_end",
+      );
 
       const rotated = await callTool<{
-        step: { status: string };
+        step: { status: string; env: { now: number } };
         bootstrap: {
           doctrineRev: number;
           doctrineText: string | null;
@@ -352,7 +442,6 @@ describe("slice:agent-tools-and-rbac", () => {
         action: {
           action: "checkpoint_and_rotate",
           replacementAgentId: "agent-beta",
-          noteRef: "cas:handoff:1",
           checkpointNotes: "Tests green; resume budget module next.",
           boardId: "main-board",
         },
@@ -367,14 +456,82 @@ describe("slice:agent-tools-and-rbac", () => {
       ]);
       assert.ok(rotated.bootstrap.boardContext.some((e) => e.entryId === "entry-1"));
 
-      const snap = await callTool<{ topologyName: string; summary: { boardEntries: number } }>(
-        "snapshot",
-        { run: made.run },
-      );
+      const completedNode = await callTool<{ status: string }>("complete-work-node", {
+        run: made.run,
+        nodeId: "wn:topology-and-channels",
+        agentId: "agent-beta",
+      });
+      assert.equal(completedNode.status, "ok");
+
+      const unsubscribed = await callTool<{ status: string }>("board-unsubscribe", {
+        run: made.run,
+        boardId: "main-board",
+        subscriber: "agent-beta",
+        topics: ["dead_end"],
+      });
+      assert.equal(unsubscribed.status, "ok");
+
+      const snap = await callTool<{
+        topologyName: string;
+        peerBindings: Record<string, string>;
+        summary: { boardEntries: number };
+      }>("snapshot", { run: made.run });
       assert.equal(snap.topologyName, "minimal-dual-process");
       assert.ok(snap.summary.boardEntries >= 2);
+      assert.equal(snap.peerBindings["agent-alpha"], harness.session);
 
-      // Verify checkpoint records survive server restart.
+      const owner = await machineOwner(server, ctx);
+      const toolsThingId = heldSwitches.at(-1)?.thing;
+      assert.ok(toolsThingId !== undefined);
+      await server.host.root(
+        async (ownerCtx) => {
+          const store = await thingsStore(server.host, ownerCtx);
+          const ref = withTicks(
+            await ownerCtx.get(ArbiterTools.contract, {
+              workspace: store.pi,
+              thing: toolsThingId,
+            }),
+            "edit",
+          );
+          assert.ok(ref !== undefined, "owner must hold edit tick on ArbiterTools");
+          await ref.switchTool({ tool: "claim_work", on: false }, ownerCtx);
+        },
+        ctx,
+        { principal: owner },
+      );
+
+      const nearestRef = heldSwitches.at(-1)?.ref as {
+        readonly disabled?: { readonly value: readonly string[] };
+      };
+      if (nearestRef.disabled !== undefined) {
+        await until(
+          nearestRef.disabled as never,
+          (disabled: readonly string[]) => disabled.includes("claim_work"),
+          ctx,
+        );
+      }
+      await assert.rejects(
+        () =>
+          callTool("claim_work", {
+            run: made.run,
+            nodeId: "wn:topology-and-channels",
+            agentId: "agent-alpha",
+          }),
+        /switched off/,
+      );
+      const reEvaluated = switchedPart.value.part(heldSwitches, {
+        here: holding.here,
+        agent: holding.agent,
+        given: () => Promise.resolve("last"),
+      });
+      assert.ok(
+        !(reEvaluated.tools ?? []).some(
+          (tool) => tool.name === agentTool(ArbiterRun.name, "claim_work"),
+        ),
+        "switched-off multi-word tool must be omitted from offered tools",
+      );
+
+      const boundSession = harness.session;
       await harness.close(ctx);
       harness = undefined;
       server = await server.restart(ctx);
@@ -391,7 +548,38 @@ describe("slice:agent-tools-and-rbac", () => {
           assert.ok(ref !== undefined);
           assert.equal(ref.checkpoints.value.length, 1);
           assert.equal(ref.checkpoints.value[0]?.replacementAgentId, "agent-beta");
+          assert.equal(ref.checkpoints.value[0]?.noteRef, `checkpoint:${rotated.step.env.now}`);
           assert.equal(ref.checkpoints.value[0]?.notes, "Tests green; resume budget module next.");
+          assert.equal(ref.peerBindings.value["agent-alpha"], boundSession);
+        },
+        ctx,
+        { principal: restartedOwner },
+      );
+
+      const removalHooks = (await server.host.registry(SessionRemoved, ctx)).value;
+      assert.ok(removalHooks.length > 0, "expected SessionRemoved cleanup hook");
+      await server.host.root(async (rootCtx) => {
+        for (const step of removalHooks) {
+          await step(boundSession, rootCtx);
+        }
+      }, ctx);
+
+      await server.host.root(
+        async (ownerCtx) => {
+          const ref = withTicks(
+            await ownerCtx.get(ArbiterRun.contract, {
+              workspace: sessionWorkspace,
+              thing: made.run,
+            }),
+            "inspect",
+          );
+          assert.ok(ref !== undefined);
+          await until(
+            ref.peerBindings,
+            (bindings) => bindings["agent-alpha"] === undefined,
+            ownerCtx,
+          );
+          assert.equal(ref.peerBindings.value["agent-alpha"], undefined);
         },
         ctx,
         { principal: restartedOwner },

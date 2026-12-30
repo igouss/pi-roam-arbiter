@@ -9,20 +9,27 @@ import {
   type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import type { ModelChoice, ThinkingLevel } from "@earendil-works/pi-roam/v1/harness";
 import {
   callerOfPrincipal,
   makeWorkspace,
   ServerRuntime,
   Things,
 } from "@earendil-works/pi-roam/v1/server";
+import { setSessionInbox } from "@earendil-works/pi-roam/v1/server/agent-to-agent";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type {
   ArbiterRunId,
+  BoardSignalKind,
   KernelEnv,
   KernelJsonObject,
+  LockLeaseView,
+  PeerBindingsMap,
   PendingRequestRecord,
+  ProfileModelMap,
   RunConfig,
+  RunSummary,
   StepMethodResult,
 } from "./contract.ts";
 import { arbiterPlugin } from "./plugin.ts";
@@ -31,6 +38,16 @@ import type { PendingRequestUpdate, RunRequestDispatcher } from "./run.ts";
 const VERIFY_TIMEOUT_MS = 60_000;
 const EXIT_CODE_TRANSIENT = 75;
 const EXIT_CODE_REFUSED = 126;
+const FAIL_FAST_TOPICS = ["dead_end", "interface_hazard", "pre_verify_pitch"] as const;
+const VALID_THINKING_LEVELS = new Set<ThinkingLevel>([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
 
 /** Outcome returned by running a single deterministic check command on a verification machine. */
 export type VerifyCheckExecOutcome =
@@ -70,6 +87,12 @@ export interface HostPorts {
     readonly boardId: string;
     readonly entryId: string;
     readonly subscriberId: string;
+    readonly resolvedSession: SessionId;
+    readonly author: string;
+    readonly topic: string;
+    readonly signalKind: BoardSignalKind | null;
+    readonly bodyRef: string;
+    readonly directMention: boolean;
     readonly requestId: string;
     readonly self: Pick<Self<PiRoamPrincipal>, "get" | "registry">;
     readonly ctx: Ctx<PiRoamPrincipal>;
@@ -82,6 +105,11 @@ export interface HostPorts {
     readonly operatorId: string;
     readonly capabilityProfile: string;
     readonly labLineage: string;
+    readonly reasoningEffort: string | null;
+    readonly coordinationStyle: string | null;
+    readonly modelChoice: ModelChoice | undefined;
+    readonly activeLocks: readonly LockLeaseView[];
+    readonly boardIds: readonly string[];
     readonly item: KernelJsonObject;
     readonly verifyMachine: MachineId | null;
     readonly self: Pick<Self<PiRoamPrincipal>, "get" | "registry">;
@@ -93,12 +121,15 @@ interface DispatchItemContext {
   readonly run: ArbiterRunId;
   readonly workspace: WorkspaceId;
   readonly config: RunConfig;
+  readonly summary: RunSummary;
+  peerBindings: PeerBindingsMap;
   readonly self: Pick<Self<PiRoamPrincipal>, "get" | "registry">;
   readonly ctx: Ctx<PiRoamPrincipal>;
   readonly executeKernelStep: (
     command: KernelJsonObject,
     explicitEnv?: KernelEnv,
   ) => Promise<StepMethodResult>;
+  readonly bindPeer: (peerId: string, session: SessionId) => Promise<PeerBindingsMap>;
   readonly updatePendingRequest: (requestId: string, update: PendingRequestUpdate) => Promise<void>;
 }
 
@@ -108,6 +139,24 @@ function errorMessage(error: unknown): string {
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function asSignalKind(value: unknown): BoardSignalKind | null {
+  switch (value) {
+    case "note":
+    case "dead_end":
+    case "interface_hazard":
+    case "pre_verify_pitch":
+    case "handoff":
+    case "ritual_feedback":
+      return value;
+    default:
+      return null;
+  }
 }
 
 function asStringArray(value: unknown): string[] {
@@ -162,6 +211,74 @@ function checksForRequest(record: PendingRequestRecord): string[] {
   return payloadRef.length > 0 ? [payloadRef] : [];
 }
 
+function resolveModelChoice(
+  profileModels: ProfileModelMap,
+  capabilityProfile: string,
+  reasoningEffort: string | null,
+): ModelChoice | undefined {
+  const configured = profileModels[capabilityProfile];
+  if (configured === undefined) {
+    return undefined;
+  }
+  if (reasoningEffort !== null && VALID_THINKING_LEVELS.has(reasoningEffort as ThinkingLevel)) {
+    return {
+      ...configured,
+      thinking: reasoningEffort as ThinkingLevel,
+    };
+  }
+  return configured;
+}
+
+function formatSpawnPrompt(args: {
+  readonly run: ArbiterRunId;
+  readonly jobId: string;
+  readonly operatorId: string;
+  readonly capabilityProfile: string;
+  readonly labLineage: string;
+  readonly reasoningEffort: string | null;
+  readonly coordinationStyle: string | null;
+  readonly activeLocks: readonly LockLeaseView[];
+  readonly boardIds: readonly string[];
+  readonly item: KernelJsonObject;
+}): string {
+  const lines = [
+    `Arbiter RunAgent job ${args.jobId} on operator ${args.operatorId} (run ${args.run}).`,
+    `Profile: ${args.capabilityProfile || "default"} (lineage: ${args.labLineage || "unspecified"}, effort: ${args.reasoningEffort ?? "default"}, style: ${args.coordinationStyle ?? "default"}).`,
+    `WorkItem: ${JSON.stringify(args.item)}`,
+  ];
+  if (args.activeLocks.length > 0) {
+    const roster = args.activeLocks
+      .map((lock) => `${lock.scope} -> ${lock.owner} (expires@${lock.expiresAt})`)
+      .join("; ");
+    lines.push(`Active sibling ResourceLocks: ${roster}`);
+  }
+  if (args.boardIds.length > 0) {
+    lines.push(
+      `Boards (${args.boardIds.join(", ")}): post fail-fast signals (dead_end, interface_hazard, pre_verify_pitch) and @mention sibling owners before touching shared interfaces.`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function formatWakePrompt(args: {
+  readonly run: ArbiterRunId;
+  readonly boardId: string;
+  readonly entryId: string;
+  readonly author: string;
+  readonly topic: string;
+  readonly signalKind: BoardSignalKind | null;
+  readonly bodyRef: string;
+  readonly directMention: boolean;
+}): string {
+  const header = `[Arbiter board:${args.boardId}] ${args.signalKind ?? "note"} on topic "${args.topic}" from ${args.author || "peer"}${args.directMention ? " (direct @mention)" : ""}`;
+  return [
+    header,
+    `Entry: ${args.entryId}`,
+    ...(args.bodyRef.length > 0 ? [`Payload: ${args.bodyRef}`] : []),
+    `Run: ${args.run}`,
+  ].join("\n");
+}
+
 /** Default Pi Roam host-port implementation using `reachMachine`, `makeWorkspace`, and `SessionControl`. */
 export function createPiRoamHostPorts(): HostPorts {
   return {
@@ -214,14 +331,36 @@ export function createPiRoamHostPorts(): HostPorts {
       };
     },
 
-    wakeSubscriber({ run, boardId, entryId, subscriberId, requestId, self, ctx }) {
+    wakeSubscriber({
+      run,
+      boardId,
+      entryId,
+      resolvedSession,
+      author,
+      topic,
+      signalKind,
+      bodyRef,
+      directMention,
+      requestId,
+      self,
+      ctx,
+    }) {
       return withServerRoot(self, ctx, async (rootCtx) => {
         const control = await rootCtx.get(SessionControl, {
-          session: subscriberId as SessionId,
+          session: resolvedSession,
         });
         await control.send(
           {
-            text: `Arbiter board wakeup on ${boardId} (entry ${entryId}) for run ${run}.`,
+            text: formatWakePrompt({
+              run,
+              boardId,
+              entryId,
+              author,
+              topic,
+              signalKind,
+              bodyRef,
+              directMention,
+            }),
             author: { kind: "plugin", plugin: arbiterPlugin.name, name: "Arbiter" },
             requestId,
             whenBusy: "followUp",
@@ -238,6 +377,11 @@ export function createPiRoamHostPorts(): HostPorts {
       operatorId,
       capabilityProfile,
       labLineage,
+      reasoningEffort,
+      coordinationStyle,
+      modelChoice,
+      activeLocks,
+      boardIds,
       item,
       verifyMachine,
       self,
@@ -256,23 +400,33 @@ export function createPiRoamHostPorts(): HostPorts {
           {
             workspace,
             name: `Arbiter ${operatorId} (${jobId})`,
-            input:
-              verifyMachine === null
+            input: {
+              ...(verifyMachine === null
                 ? {}
-                : { location: { kind: "scratch", machine: verifyMachine } },
+                : { location: { kind: "scratch" as const, machine: verifyMachine } }),
+              ...(modelChoice === undefined ? {} : { model: modelChoice }),
+            },
             by,
           },
           rootCtx,
         );
         const session = made.workspace as unknown as SessionId;
+        await setSessionInbox(session, "open", rootCtx).catch(() => undefined);
         const control = await rootCtx.get(SessionControl, { session });
         await control.send(
           {
-            text: [
-              `Arbiter RunAgent job ${jobId} on operator ${operatorId} (run ${run}).`,
-              `Profile: ${capabilityProfile || "default"} (lineage: ${labLineage || "unspecified"}).`,
-              `WorkItem: ${JSON.stringify(item)}`,
-            ].join("\n"),
+            text: formatSpawnPrompt({
+              run,
+              jobId,
+              operatorId,
+              capabilityProfile,
+              labLineage,
+              reasoningEffort,
+              coordinationStyle,
+              activeLocks,
+              boardIds,
+              item,
+            }),
             author: { kind: "plugin", plugin: arbiterPlugin.name, name: "Arbiter" },
             requestId: `arbiter:agent:${run}:${jobId}`,
             whenBusy: "followUp",
@@ -301,9 +455,12 @@ export class AdapterDispatcher implements RunRequestDispatcher {
       run: args.run,
       workspace: args.workspace,
       config: args.config,
+      summary: args.summary,
+      peerBindings: args.peerBindings,
       self: args.self,
       ctx: args.ctx,
       executeKernelStep: args.executeKernelStep,
+      bindPeer: args.bindPeer,
       updatePendingRequest: args.updatePendingRequest,
     };
 
@@ -322,7 +479,6 @@ export class AdapterDispatcher implements RunRequestDispatcher {
       case "run_agent":
         return this.#dispatchAgent(record, dctx);
       default:
-        // `reload_doctrine`, `mine_rituals`, and `synthesize_fast_op` remain pending for explicit review.
         return Promise.resolve();
     }
   }
@@ -455,6 +611,7 @@ export class AdapterDispatcher implements RunRequestDispatcher {
     const boardId = asString(record.request.board_id);
     const entryId = asString(record.request.entry_id);
     const subscriberId = asString(record.request.subscriber_id);
+    const resolvedSession = dctx.peerBindings[subscriberId] ?? (subscriberId as SessionId);
     const requestId = `arbiter:wake:${dctx.run}:${boardId}:${entryId}:${subscriberId}`;
     try {
       await this.#ports.wakeSubscriber({
@@ -463,6 +620,12 @@ export class AdapterDispatcher implements RunRequestDispatcher {
         boardId,
         entryId,
         subscriberId,
+        resolvedSession,
+        author: asString(record.request.author),
+        topic: asString(record.request.topic),
+        signalKind: asSignalKind(record.request.signal_kind),
+        bodyRef: asString(record.request.body_ref),
+        directMention: record.request.direct_mention === true,
         requestId,
         self: dctx.self,
         ctx: dctx.ctx,
@@ -481,19 +644,46 @@ export class AdapterDispatcher implements RunRequestDispatcher {
     if (!dctx.config.autoDispatchAgents) {
       return;
     }
+    const operatorId = asString(record.request.operator_id);
+    const capabilityProfile = asString(record.request.capability_profile);
+    const reasoningEffort = asNullableString(record.request.reasoning_effort);
+    const coordinationStyle = asNullableString(record.request.coordination_style);
+    const modelChoice = resolveModelChoice(
+      dctx.config.profileModels,
+      capabilityProfile,
+      reasoningEffort,
+    );
+    const boardIds = dctx.summary.boardIds;
     try {
-      await this.#ports.spawnAgent({
+      const spawned = await this.#ports.spawnAgent({
         run: dctx.run,
         workspace: dctx.workspace,
         jobId: asString(record.request.job_id) || record.id,
-        operatorId: asString(record.request.operator_id),
-        capabilityProfile: asString(record.request.capability_profile),
+        operatorId,
+        capabilityProfile,
         labLineage: asString(record.request.lab_lineage),
+        reasoningEffort,
+        coordinationStyle,
+        modelChoice,
+        activeLocks: dctx.summary.locks,
+        boardIds,
         item: asRecord(record.request.item),
         verifyMachine: dctx.config.verifyMachine,
         self: dctx.self,
         ctx: dctx.ctx,
       });
+      if (operatorId.length > 0) {
+        dctx.peerBindings = await dctx.bindPeer(operatorId, spawned.session);
+        const primaryBoard = boardIds[0];
+        if (primaryBoard !== undefined && coordinationStyle === "message_board_peer") {
+          await dctx.executeKernelStep({
+            cmd: "board_subscribe",
+            board_id: primaryBoard,
+            subscriber_id: operatorId,
+            topics: [...FAIL_FAST_TOPICS],
+          });
+        }
+      }
       await dctx.updatePendingRequest(record.id, {
         action: "status",
         dispatchStatus: "dispatched",

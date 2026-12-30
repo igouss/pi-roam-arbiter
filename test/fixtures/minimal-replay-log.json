@@ -1277,7 +1277,7 @@
       "expectation": "applied"
     }
   ],
-  "final_state_digest": "f1d89a4f030c1c7ab5de6dc6d622d07d",
+  "final_state_digest": "842977cb87d7f8da1350b5efc3de75c4",
   "final_ledger": {
     "total_ingested": 16,
     "in_channels": 0,

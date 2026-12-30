@@ -7,7 +7,9 @@ import {
   int,
   nul,
   obj,
+  oneOf,
   opt,
+  SessionId,
   str,
   union,
   Workspace,
@@ -17,17 +19,18 @@ import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
   answered,
+  type CodeModeTool,
   defineTool,
   getThingWith,
-  type KindToolsDeclaration,
   MAKER_NOTE,
   makeAsAgents,
-  type SessionObjects,
+  type SwitchedNamespace,
   WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
   ArbiterRun,
   ArbiterRunId,
+  BoardSignalKind,
   CompactionActionInput,
   HandleCompactionResult,
   JobOutcomeSchema,
@@ -36,7 +39,9 @@ import {
   LedgerCounts,
   PatchApprovalSchema,
   PatchOpSchema,
+  PeerBindingsMap,
   PendingRequestRecord,
+  ProfileModelMap,
   ReasoningStage,
   ReplayBundle,
   RunConfig,
@@ -53,46 +58,62 @@ const INSPECT_NOTE = "Needs inspect (Viewer+ where the run lives)";
 const OPERATE_NOTE = "Needs operate (Editor+ where the run lives)";
 const GOVERN_NOTE = "Needs govern (people: Editor+, agents: Admin where the run lives)";
 
-/** Code Mode tool suite for `igouss__arbiter__run` (`req:plugin.native_agent_tools`). */
-export const AGENT_TOOLS: KindToolsDeclaration = {
+/** Namespace metadata for `igouss__arbiter__run` switched Code Mode tools. */
+export const ARBITER_NAMESPACE: SwitchedNamespace = {
+  name: agentKind(ArbiterRun.name),
   description:
-    "Governed Dual-Process Arbiter topology runs backed in-process by the deterministic arbiter_wasm.wasm kernel.",
+    "Governed Dual-Process Arbiter topology runs and message-board swarm coordination backed in-process by arbiter_wasm.wasm.",
   instructions:
-    "Use `snapshot`, `digest`, `decide`, and `export-replay` to inspect state without mutation. " +
-    "Use `claim-work`, `complete`, `board-post`, `board-claim`, `handle-compaction`, and operational `step` commands with the `operate` tick. " +
-    "Governance transitions (`set-stage`, `apply-patch`, or passing `set_stage`/`apply_patch` via `step`) require the `govern` tick (agents need Admin).",
-  tools: ({ here }) => [
-    makeTool(here),
+    "Use `snapshot`, `digest`, `decide`, and `export_replay` to inspect state without mutation. " +
+    "Use `claim_work`, `complete_work_node`, `complete`, `board_post`, `board_subscribe`, `board_unsubscribe`, " +
+    "`board_open_task`, `board_claim`, `bind_peer_session`, `confirm_doctrine_reload`, `record_adversarial_review`, " +
+    "`handle_compaction`, and operational `step` commands with the `operate` tick. " +
+    "Governance transitions (`set_stage`, `polish_work_graph`, `apply_patch`, or passing governed commands via `step`) require the `govern` tick (agents need Admin).",
+};
+
+/** Builds the complete switched tool list for `igouss__arbiter__run` in `session`. */
+export function buildArbiterTools(session: SessionId): readonly CodeModeTool[] {
+  return [
+    makeTool(session),
     snapshotTool(),
     digestTool(),
     decideTool(),
     exportReplayTool(),
     stepTool(),
     claimWorkTool(),
+    completeWorkNodeTool(),
     completeTool(),
     boardPostTool(),
+    boardSubscribeTool(),
+    boardUnsubscribeTool(),
+    boardOpenTaskTool(),
     boardClaimTool(),
+    bindPeerSessionTool(),
+    confirmDoctrineReloadTool(),
+    recordAdversarialReviewTool(),
     handleCompactionTool(),
+    polishWorkGraphTool(),
     setStageTool(),
     applyPatchTool(),
-  ],
-};
+  ];
+}
 
-function makeTool(here: SessionObjects["here"]) {
+function makeTool(session: SessionId) {
   return defineTool({
-    name: "make",
+    name: agentTool(ArbiterRun.name, "make"),
     description: `Creates an Arbiter run in your session or workspace (${WORKSPACE_FROM}) from canonical JSON IR (compile TOML externally via \`arbiter compile\`). ${MAKER_NOTE}`,
     parameters: obj({
       workspace: opt(WorkspaceId),
       name: str({ min: 1, max: 200 }),
       topologyJson: described(
         str({ min: 1, max: 524_288 }),
-        "Canonical TopologyIr JSON string (`schema_version = 1`).",
+        "Canonical TopologyIr JSON string (`schema_version = 2`).",
       ),
       verifyMachine: opt(union([MachineId, nul()])),
       allowLocalVerify: opt(bool()),
       autoDispatchAgents: opt(bool()),
       doctrineText: opt(union([str(), nul()])),
+      profileModels: opt(ProfileModelMap),
     }),
     structuredOutputSchema: obj({ run: ArbiterRunId }),
     execute: async (
@@ -104,30 +125,31 @@ function makeTool(here: SessionObjects["here"]) {
         allowLocalVerify,
         autoDispatchAgents,
         doctrineText,
+        profileModels,
       },
       _api,
       context,
     ) => {
-      const run = await chord(
-        (ctx) =>
-          makeAsAgents(
-            here,
-            workspace,
-            ArbiterRun,
-            {
-              name,
-              input: {
-                topologyJson,
-                ...(verifyMachine === undefined ? {} : { verifyMachine }),
-                ...(allowLocalVerify === undefined ? {} : { allowLocalVerify }),
-                ...(autoDispatchAgents === undefined ? {} : { autoDispatchAgents }),
-                ...(doctrineText === undefined ? {} : { doctrineText }),
-              },
+      const run = await chord(async (ctx) => {
+        const here = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+        return makeAsAgents(
+          here,
+          workspace,
+          ArbiterRun,
+          {
+            name,
+            input: {
+              topologyJson,
+              ...(verifyMachine === undefined ? {} : { verifyMachine }),
+              ...(allowLocalVerify === undefined ? {} : { allowLocalVerify }),
+              ...(autoDispatchAgents === undefined ? {} : { autoDispatchAgents }),
+              ...(doctrineText === undefined ? {} : { doctrineText }),
+              ...(profileModels === undefined ? {} : { profileModels }),
             },
-            ctx,
-          ),
-        context,
-      );
+          },
+          ctx,
+        );
+      }, context);
       return answered({ run });
     },
   });
@@ -135,8 +157,8 @@ function makeTool(here: SessionObjects["here"]) {
 
 function snapshotTool() {
   return defineTool({
-    name: "snapshot",
-    description: `Reads stage, doctrine rev, clock, summary snapshot, pendingRequests, and config (${RUN_FROM}; ${INSPECT_NOTE}).`,
+    name: agentTool(ArbiterRun.name, "snapshot"),
+    description: `Reads stage, doctrine rev, clock, summary snapshot, peerBindings, pendingRequests, and config (${RUN_FROM}; ${INSPECT_NOTE}).`,
     parameters: obj({ run: RunParam }),
     structuredOutputSchema: obj({
       topologyName: str(),
@@ -147,6 +169,7 @@ function snapshotTool() {
       stateDigest: str(),
       summary: RunSummary,
       pendingRequests: arr(PendingRequestRecord),
+      peerBindings: PeerBindingsMap,
       config: RunConfig,
     }),
     replay: "safe",
@@ -163,6 +186,7 @@ function snapshotTool() {
             stateDigest: ref.stateDigest.value,
             summary: ref.summary.value,
             pendingRequests: ref.pendingRequests.value,
+            peerBindings: ref.peerBindings.value,
             config: ref.config.value,
           };
         }, context),
@@ -172,7 +196,7 @@ function snapshotTool() {
 
 function digestTool() {
   return defineTool({
-    name: "digest",
+    name: agentTool(ArbiterRun.name, "digest"),
     description: `Reads the deterministic state_digest and conservation LedgerCounts (${RUN_FROM}; ${INSPECT_NOTE}).`,
     parameters: obj({ run: RunParam }),
     structuredOutputSchema: obj({
@@ -199,7 +223,7 @@ function digestTool() {
 
 function decideTool() {
   return defineTool({
-    name: "decide",
+    name: agentTool(ArbiterRun.name, "decide"),
     description: `Pure preview of a canonical Arbiter Command with zero state mutation (${RUN_FROM}; ${INSPECT_NOTE}).`,
     parameters: obj({
       run: RunParam,
@@ -220,7 +244,7 @@ function decideTool() {
 
 function exportReplayTool() {
   return defineTool({
-    name: "export-replay",
+    name: agentTool(ArbiterRun.name, "export-replay"),
     description: `Exports a ReplayBundle compatible verbatim with \`arbiter replay --json\` (${RUN_FROM}; ${INSPECT_NOTE}).`,
     parameters: obj({ run: RunParam }),
     structuredOutputSchema: ReplayBundle,
@@ -237,10 +261,10 @@ function exportReplayTool() {
 
 function stepTool() {
   return defineTool({
-    name: "step",
+    name: agentTool(ArbiterRun.name, "step"),
     description:
       `Executes a canonical Arbiter Command atomically (${RUN_FROM}; ${OPERATE_NOTE}). ` +
-      "Submitting `set_stage` or `apply_patch` requires the `govern` tick.",
+      "Submitting `set_stage`, `apply_patch`, `mark_work_graph_polished`, or `record_habit_evaluation` requires the `govern` tick.",
     parameters: obj({
       run: RunParam,
       command: union([JsonRecord, str()]),
@@ -259,8 +283,8 @@ function stepTool() {
 
 function claimWorkTool() {
   return defineTool({
-    name: "claim-work",
-    description: `Claims a ready WorkGraph node and acquires exclusive TTL-scoped ResourceLocks (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    name: agentTool(ArbiterRun.name, "claim-work"),
+    description: `Claims a ready WorkGraph node, acquires exclusive TTL-scoped ResourceLocks, and binds your session (${RUN_FROM}; ${OPERATE_NOTE}).`,
     parameters: obj({
       run: RunParam,
       nodeId: str({ min: 1 }),
@@ -281,9 +305,30 @@ function claimWorkTool() {
   });
 }
 
+function completeWorkNodeTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "complete-work-node"),
+    description: `Marks a claimed WorkGraph node done and releases its exclusive ResourceLocks (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      nodeId: str({ min: 1 }),
+      agentId: str({ min: 1 }),
+      env: opt(KernelEnv),
+    }),
+    structuredOutputSchema: StepMethodResult,
+    execute: async ({ run, ...args }, _api, context) =>
+      answered(
+        await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "operate", ctx);
+          return ref.completeWorkNode(args, ctx);
+        }, context),
+      ),
+  });
+}
+
 function completeTool() {
   return defineTool({
-    name: "complete",
+    name: agentTool(ArbiterRun.name, "complete"),
     description: `Completes an in-flight kernel job with a typed JobOutcome (${RUN_FROM}; ${OPERATE_NOTE}).`,
     parameters: obj({
       run: RunParam,
@@ -304,14 +349,17 @@ function completeTool() {
 
 function boardPostTool() {
   return defineTool({
-    name: "board-post",
-    description: `Posts an entry to a shared Board with selective subscriber wakeup (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    name: agentTool(ArbiterRun.name, "board-post"),
+    description:
+      "Posts an entry (with optional structured signalKind: note | dead_end | interface_hazard | pre_verify_pitch | handoff | ritual_feedback) " +
+      `to a shared Board with budget-accounted selective wakeup (${RUN_FROM}; ${OPERATE_NOTE}).`,
     parameters: obj({
       run: RunParam,
       boardId: str({ min: 1 }),
       entryId: str({ min: 1 }),
       author: str({ min: 1 }),
       topic: str({ min: 1 }),
+      signalKind: opt(union([BoardSignalKind, nul()])),
       mentions: opt(arr(str())),
       ritualTag: opt(union([str(), nul()])),
       bodyRef: str({ min: 1 }),
@@ -328,9 +376,74 @@ function boardPostTool() {
   });
 }
 
+function boardSubscribeTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "board-subscribe"),
+    description: `Dynamically subscribes a peer/operator to topics on a shared Board and binds your session (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      boardId: str({ min: 1 }),
+      subscriber: str({ min: 1 }),
+      topics: arr(str({ min: 1 })),
+      env: opt(KernelEnv),
+    }),
+    structuredOutputSchema: StepMethodResult,
+    execute: async ({ run, ...args }, _api, context) =>
+      answered(
+        await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "operate", ctx);
+          return ref.boardSubscribe(args, ctx);
+        }, context),
+      ),
+  });
+}
+
+function boardUnsubscribeTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "board-unsubscribe"),
+    description: `Unsubscribes a peer/operator from specific topics (or all topics when empty) on a shared Board (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      boardId: str({ min: 1 }),
+      subscriber: str({ min: 1 }),
+      topics: opt(arr(str({ min: 1 }))),
+      env: opt(KernelEnv),
+    }),
+    structuredOutputSchema: StepMethodResult,
+    execute: async ({ run, ...args }, _api, context) =>
+      answered(
+        await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "operate", ctx);
+          return ref.boardUnsubscribe(args, ctx);
+        }, context),
+      ),
+  });
+}
+
+function boardOpenTaskTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "board-open-task"),
+    description: `Opens a new claimable task on a shared Board (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      boardId: str({ min: 1 }),
+      taskId: str({ min: 1 }),
+      env: opt(KernelEnv),
+    }),
+    structuredOutputSchema: StepMethodResult,
+    execute: async ({ run, ...args }, _api, context) =>
+      answered(
+        await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "operate", ctx);
+          return ref.boardOpenTask(args, ctx);
+        }, context),
+      ),
+  });
+}
+
 function boardClaimTool() {
   return defineTool({
-    name: "board-claim",
+    name: agentTool(ArbiterRun.name, "board-claim"),
     description: `Atomically claims an open task on a shared Board (${RUN_FROM}; ${OPERATE_NOTE}).`,
     parameters: obj({
       run: RunParam,
@@ -350,9 +463,73 @@ function boardClaimTool() {
   });
 }
 
+function bindPeerSessionTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "bind-peer-session"),
+    description: `Binds (or clears with null) a logical Arbiter peer/operator ID to a live Pi Roam SessionId for lateral board wakeups (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      peerId: str({ min: 1 }),
+      session: union([SessionId, nul()]),
+    }),
+    structuredOutputSchema: obj({ peerBindings: PeerBindingsMap }),
+    execute: async ({ run, peerId, session }, _api, context) =>
+      answered({
+        peerBindings: await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "operate", ctx);
+          return ref.bindPeerSession({ peerId, session }, ctx);
+        }, context),
+      }),
+  });
+}
+
+function confirmDoctrineReloadTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "confirm-doctrine-reload"),
+    description: `Confirms an agent has reloaded the pinned operating doctrine revision after compaction (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      agentId: str({ min: 1 }),
+      doctrineRev: int({ min: 0 }),
+      env: opt(KernelEnv),
+    }),
+    structuredOutputSchema: StepMethodResult,
+    execute: async ({ run, ...args }, _api, context) =>
+      answered(
+        await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "operate", ctx);
+          return ref.confirmDoctrineReload(args, ctx);
+        }, context),
+      ),
+  });
+}
+
+function recordAdversarialReviewTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "record-adversarial-review"),
+    description: `Records an isolated cross-lab adversarial review verdict for an item (${RUN_FROM}; ${OPERATE_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      itemId: str({ min: 1 }),
+      reviewerId: str({ min: 1 }),
+      reviewerLineage: opt(union([str({ min: 1 }), nul()])),
+      verdict: oneOf("approved", "rejected"),
+      env: opt(KernelEnv),
+    }),
+    structuredOutputSchema: StepMethodResult,
+    execute: async ({ run, ...args }, _api, context) =>
+      answered(
+        await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "operate", ctx);
+          return ref.recordAdversarialReview(args, ctx);
+        }, context),
+      ),
+  });
+}
+
 function handleCompactionTool() {
   return defineTool({
-    name: "handle-compaction",
+    name: agentTool(ArbiterRun.name, "handle-compaction"),
     description:
       `Handles proactive checkpoint-and-rotate handoff or reactive doctrine reload (${RUN_FROM}; ${OPERATE_NOTE}). ` +
       "Returns both the kernel step result and a clean-window bootstrap payload.",
@@ -373,9 +550,28 @@ function handleCompactionTool() {
   });
 }
 
+function polishWorkGraphTool() {
+  return defineTool({
+    name: agentTool(ArbiterRun.name, "polish-work-graph"),
+    description: `Marks the WorkGraph polished so the StageGate can advance into execution_space (${RUN_FROM}; ${GOVERN_NOTE}).`,
+    parameters: obj({
+      run: RunParam,
+      env: opt(KernelEnv),
+    }),
+    structuredOutputSchema: StepMethodResult,
+    execute: async ({ run, ...args }, _api, context) =>
+      answered(
+        await chord(async (ctx) => {
+          const ref = await getThingWith(ArbiterRun, run, "govern", ctx);
+          return ref.polishWorkGraph(args, ctx);
+        }, context),
+      ),
+  });
+}
+
 function setStageTool() {
   return defineTool({
-    name: "set-stage",
+    name: agentTool(ArbiterRun.name, "set-stage"),
     description: `Advances or rolls back the StageGate (${RUN_FROM}; ${GOVERN_NOTE}).`,
     parameters: obj({
       run: RunParam,
@@ -397,7 +593,7 @@ function setStageTool() {
 
 function applyPatchTool() {
   return defineTool({
-    name: "apply-patch",
+    name: agentTool(ArbiterRun.name, "apply-patch"),
     description: `Applies a governed runtime patch such as policy updates or habit promotion (${RUN_FROM}; ${GOVERN_NOTE}).`,
     parameters: obj({
       run: RunParam,
