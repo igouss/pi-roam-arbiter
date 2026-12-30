@@ -6,7 +6,7 @@ Thin, zero-iframe **Pi Roam v1 TypeScript plugin** that embeds [`igouss/arbiter`
 
 - **Pure kernel stays in Rust/WASM:** All topology validation, bounded backpressure, Dual-Process routing, in-flight budget reservations + hysteresis, exclusive `ResourceLock` leases, `StageGate`, `WorkGraph` critical-path triage, `Board` selective/budgeted wakeups, `StateProjection`, and `HabitCompiler` rules execute inside `arbiter_wasm.wasm` (`inv:plugin.zero_domain_logic_in_ts`).
 - **Pi Roam owns storage, RBAC, tools, and UI:** Each governed topology session is a Pi Roam `Thing` (`igouss.arbiter.run`) persisted in Chord `Store`, protected by `inspect` / `operate` / `govern` `ticks`, controllable via per-place switched agent tools (`igouss.arbiter.tools`), and inspectable on a cohesive native `thingPage` with one-click `command-log.json` replay export.
-- **No checked-in `.wasm` binaries (`req:plugin.nix_wasm_injection`):** Load `arbiter_wasm.wasm` from explicit runtime options, `ARBITER_WASM_DIR` / `ARBITER_WASM_PATH`, or `./wasm/` injected at packaging time.
+- **Self-contained WASM bundle:** Ships prebuilt `wasm/{arbiter_wasm.wasm,arbiter.mjs,arbiter.d.ts}` in `./wasm/` (overridable via explicit runtime options or `ARBITER_WASM_DIR` / `ARBITER_WASM_PATH`), so any Pi Roam instance can install it directly via `pi-roam plugin install git:github.com/igouss/pi-roam-arbiter`.
 
 ## Repository Layout
 

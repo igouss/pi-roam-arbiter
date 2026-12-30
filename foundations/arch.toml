@@ -23,6 +23,7 @@ role = "entry"
 files = [
   "agent-tools.ts",
   "dispatcher.ts",
+  "kernel-abi.ts",
   "kernel.ts",
   "run.ts",
   "run-make.tsx",
